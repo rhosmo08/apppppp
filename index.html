@@ -6,7 +6,7 @@
 <!-- APP VERSION: the update system reads this number. When a NEWER number is deployed, every device that is on an older number is forced to update.
      To release a new version, change ONLY this number (for example 1.0.0 to 2.0.0) and deploy. Keep it as digits and dots.
      The first number is also the label shown next to the company name in the app: 1.x.x shows V1, 2.x.x shows V2, 3.x.x shows V3 (automatic). -->
-<meta name="app-version" content="4.12.2">
+<meta name="app-version" content="4.12.3">
 <title>GEPESTCON CO — Job Reports</title>
 <meta name="theme-color" content="#F6F5F3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -3057,7 +3057,7 @@ const CONFIG = {
   // Filled in from the shared database (app_settings) after login, so every device gets the Gmail link with no setup.
   mailerUrl: '',
   mailerSecret: '',
-  concernPageUrl: '',      // the Client Concern page address (shared through app_settings after login). Blank = no "Report a concern" link in the emails
+  concernPageUrl: '',      // the Client Concern page address (shared through app_settings after login). Blank = no concern QR code in the emails
   // fix: P3.5-1, see build prompt — optional PH FDA pest-control compliance
   // fields. Deliberately blank by default: the exact wording/requirement
   // needs confirming with the owner or a compliance contact before this is
@@ -6444,7 +6444,7 @@ function approvalEmailContent(d){
     '',
     'Sincerely yours,',
     company
-  ].concat(concernTextBlock(d)).join('\r\n');
+  ].join('\r\n');
   return { subject: 'Job Accomplishment Report #' + no + ' - ' + company, body: body };
 }
 /* ---- DESIGNED (HTML) APPROVAL EMAIL ----
@@ -6500,7 +6500,7 @@ function approvalEmailHtml(d, opts){
     : 'Questions? Just reply to this email';
   if(phone) contact += ' or call ' + phone.split(/\s*\/\s*/).map(nowrap).join(' / ');
   contact += '.';
-  const concernRow = concernEmailRowHTML(d);
+  const concernRow = concernEmailRowHTML(d, opts);
 
   return '' +
 '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F4F5F7;"><tr><td align="center" style="padding:24px 10px;">' +
@@ -6548,7 +6548,7 @@ function approvalEmailHtml(d, opts){
 /* Copies the designed email to the clipboard as rich text (with a plain-text fallback inside the same clipboard item). */
 function canCopyRichEmail(){ return !!(navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined'); }
 async function copyApprovalEmail(d){
-  const html = approvalEmailHtml(d);
+  const html = approvalEmailHtml(d, { compactQr: true });
   const text = approvalEmailContent(d).body;
   await navigator.clipboard.write([ new ClipboardItem({
     'text/html': new Blob([html], { type:'text/html' }),
@@ -7004,7 +7004,6 @@ function shareMessage(d){
   const parts = ['Good day! Here is your Job Accomplishment Report #' + (d.controlDisplay || '') + ' from ' + company + '.'];
   const note = emailNoteFor(d); if(note) parts.push(note);
   if(mail || phone) parts.push('Questions or concerns? ' + (mail ? 'Email us at ' + mail + (phone ? ' or call ' + phone : '') : 'Call ' + phone) + '.');
-  const concernLine = concernLinkFor(d); if(concernLine) parts.push('Had a problem with this report or our service? Tell us here, it takes about a minute: ' + concernLine);
   return parts.join('\n\n');
 }
 /* Which reports an export covers. 'all' gives null (no date limit). */
@@ -10960,23 +10959,6 @@ function confirmCancelEditing(){
     if(id) navigate('reportDetail', { viewingReportId: id }); else navigate('home');
   });
 }
-/* Did the DATABASE turn the save away? A Storage upload or a report update says so (code 42501, or the words "row-level security") when this account
-   is not allowed to change the report. Anything else (no internet, a sign-in that ran out ...) keeps its own message. */
-function editSaveIsRefusal(err){
-  if(!err) return false;
-  const m = String(err.message || err.details || '').toLowerCase();
-  if(/\bjwt\b|token|expired/.test(m)) return false;   // a sign-in problem is not a permission problem
-  return err.code === '42501' || m.indexOf('row-level security') !== -1 || m.indexOf('row level security') !== -1 || m.indexOf('permission denied') !== -1;
-}
-/* Says what to do instead of the raw database wording. An administrator gets the one-time command at once; anyone else is told what to ask for. */
-function editSaveRefused(){
-  if(state.profile && state.profile.role === 'admin'){
-    toast('The database is not letting this account save report changes yet. Run the one-time Report editing command once.', 'error');
-    showEditSql();
-  } else {
-    toast('This account is not allowed to save report changes in the database yet. Nothing was lost. Ask the administrator to run the one-time \u201cReport editing\u201d command (User Management \u2192 Positions), then try again.', 'error');
-  }
-}
 async function saveEditedReport(){
   const releaseUpdateHold = window.gepestconUpdate ? window.gepestconUpdate.hold() : function(){};
   const btn = qs('#saveEditBtn'), cancelBtn = qs('#cancelEditBtn');
@@ -11034,11 +11016,6 @@ async function saveEditedReport(){
     }).eq('id', d.id).eq('email_status', 'draft').select('id');
     if(upd.error) throw upd.error;
     if(!upd.data || !upd.data.length){
-      /* No row changed and no error. We checked a moment ago that the report was waiting for approval: if it still is, the database
-         refused this account (row security hides a row it will not let the account change), so say that instead of "approved". */
-      let again = null;
-      try{ again = await getReportById(d.id); }catch(e){}
-      if(again && (again.email_status || 'draft') === 'draft'){ editSaveRefused(); idle(); return; }
       toast('This report was approved in the meantime, so it can no longer be edited. Your changes were not saved.', 'error');
       idle(); return;
     }
@@ -11058,8 +11035,12 @@ async function saveEditedReport(){
     navigate('reportDetail', { viewingReportId: d.id });
   } catch(err){
     console.error(err);
-    if(editSaveIsRefusal(err)) editSaveRefused();
-    else toast('Could not save the changes: ' + ((err && err.message) || 'unknown error') + '. Nothing was lost \u2014 try again.', 'error');
+    if(!accessIsAdmin() && accessIsRlsDenied(err)){
+      // an account made in User Management that the database does not know can edit reports yet (one-time database update, see User Management)
+      toast('Could not save the changes: the database does not let this account edit reports yet. Please ask your administrator to run the one-time database update (User Management \u2192 Positions). Nothing was lost.', 'error');
+    } else {
+      toast('Could not save the changes: ' + ((err && err.message) || 'unknown error') + '. Nothing was lost \u2014 try again.', 'error');
+    }
     idle();
   } finally {
     releaseUpdateHold();
@@ -16179,12 +16160,12 @@ function mcdoWireStoreLookup(container, d){
 "use strict";
 /* ============================================================
    CLIENT CONCERNS (V4.12)
-   Every report email ends with a highlighted "Report a concern" button. The client opens it, the Client Concern page finds the report
-   from the private code in the link, and what the client writes is saved (by the concern-submit function) in the list on the
-   Client Concerns screen of this app.
+   Every report email ends with a highlighted Client Concern box that holds a QR code (there is no link to click). The client scans it
+   with a phone camera, the Client Concern page opens and finds the report from the private code inside the QR code, and what the
+   client writes is saved (by the concern-submit function) in the list on the Client Concerns screen of this app.
    Three one-time steps switch it on (Settings > Client concerns): the database command, the two small Supabase functions
    (concern-link and concern-submit), and the address of the Client Concern page. Until that address is saved and checked,
-   no email carries the link, so nothing half-working ever reaches a client.
+   no email carries the QR code, so nothing half-working ever reaches a client.
    ============================================================ */
 const CC_STATUS = { new:'New', in_review:'In review', resolved:'Resolved' };
 const CC_BUCKET = 'concern-evidence';
@@ -16195,8 +16176,1358 @@ const ccState = { rows:null, filter:'open', q:'', missing:false, denied:false };
 
 function ccFunctionsUrl(){ return String(SUPABASE_URL).replace(/\/+$/, '') + '/functions/v1'; }
 
-/* ---------- the link at the bottom of every report email ---------- */
-/* The saved address of the Client Concern page, only when it is a clean https address. Blank = the link is switched off. */
+/* ---------- the QR code drawing (used by the box at the bottom of the report email) ---------- */
+/* QR CODE GENERATOR (embedded, works offline, nothing is loaded from the internet)
+   Source: "QR Code Generator for JavaScript" by Kazuhiko Arase (npm package qrcode-generator 2.0.4), MIT licence.
+   Trimmed to what the report email needs: text in byte mode, versions 1-40, levels L/M/Q/H. Only unused parts were removed
+   (numeric / alphanumeric / kanji modes, GIF + SVG + canvas output, Shift-JIS and UTF-8 add-ons); the rest is unchanged.
+   Use:  const qr = QRGEN(0, 'M'); qr.addData(text, 'Byte'); qr.make(); qr.getModuleCount(); qr.isDark(row, col)
+   (0 = pick the smallest version that fits).
+
+   Copyright (c) 2009 Kazuhiko Arase
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+   documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+   rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+   persons to whom the Software is furnished to do so, subject to the following conditions:
+   The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+   Software.
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+   WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+   COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+   ("QR Code" is a registered trademark of DENSO WAVE INCORPORATED.) */
+const QRGEN = (function(){
+'use strict';
+//---------------------------------------------------------------------
+//
+// QR Code Generator for JavaScript
+//
+// Copyright (c) 2009 Kazuhiko Arase
+//
+// URL: http://www.d-project.com/
+//
+// Licensed under the MIT license:
+//  http://www.opensource.org/licenses/mit-license.php
+//
+// The word 'QR Code' is registered trademark of
+// DENSO WAVE INCORPORATED
+//  http://www.denso-wave.com/qrcode/faqpatent-e.html
+//
+//---------------------------------------------------------------------
+
+var qrcode = function() {
+
+  //---------------------------------------------------------------------
+  // qrcode
+  //---------------------------------------------------------------------
+
+  /**
+   * qrcode
+   * @param typeNumber 1 to 40
+   * @param errorCorrectionLevel 'L','M','Q','H'
+   */
+  var qrcode = function(typeNumber, errorCorrectionLevel) {
+
+    var PAD0 = 0xEC;
+    var PAD1 = 0x11;
+
+    var _typeNumber = typeNumber;
+    var _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+    var _modules = null;
+    var _moduleCount = 0;
+    var _dataCache = null;
+    var _dataList = [];
+
+    var _this = {};
+
+    var makeImpl = function(test, maskPattern) {
+
+      _moduleCount = _typeNumber * 4 + 17;
+      _modules = function(moduleCount) {
+        var modules = new Array(moduleCount);
+        for (var row = 0; row < moduleCount; row += 1) {
+          modules[row] = new Array(moduleCount);
+          for (var col = 0; col < moduleCount; col += 1) {
+            modules[row][col] = null;
+          }
+        }
+        return modules;
+      }(_moduleCount);
+
+      setupPositionProbePattern(0, 0);
+      setupPositionProbePattern(_moduleCount - 7, 0);
+      setupPositionProbePattern(0, _moduleCount - 7);
+      setupPositionAdjustPattern();
+      setupTimingPattern();
+      setupTypeInfo(test, maskPattern);
+
+      if (_typeNumber >= 7) {
+        setupTypeNumber(test);
+      }
+
+      if (_dataCache == null) {
+        _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
+      }
+
+      mapData(_dataCache, maskPattern);
+    };
+
+    var setupPositionProbePattern = function(row, col) {
+
+      for (var r = -1; r <= 7; r += 1) {
+
+        if (row + r <= -1 || _moduleCount <= row + r) continue;
+
+        for (var c = -1; c <= 7; c += 1) {
+
+          if (col + c <= -1 || _moduleCount <= col + c) continue;
+
+          if ( (0 <= r && r <= 6 && (c == 0 || c == 6) )
+              || (0 <= c && c <= 6 && (r == 0 || r == 6) )
+              || (2 <= r && r <= 4 && 2 <= c && c <= 4) ) {
+            _modules[row + r][col + c] = true;
+          } else {
+            _modules[row + r][col + c] = false;
+          }
+        }
+      }
+    };
+
+    var getBestMaskPattern = function() {
+
+      var minLostPoint = 0;
+      var pattern = 0;
+
+      for (var i = 0; i < 8; i += 1) {
+
+        makeImpl(true, i);
+
+        var lostPoint = QRUtil.getLostPoint(_this);
+
+        if (i == 0 || minLostPoint > lostPoint) {
+          minLostPoint = lostPoint;
+          pattern = i;
+        }
+      }
+
+      return pattern;
+    };
+
+    var setupTimingPattern = function() {
+
+      for (var r = 8; r < _moduleCount - 8; r += 1) {
+        if (_modules[r][6] != null) {
+          continue;
+        }
+        _modules[r][6] = (r % 2 == 0);
+      }
+
+      for (var c = 8; c < _moduleCount - 8; c += 1) {
+        if (_modules[6][c] != null) {
+          continue;
+        }
+        _modules[6][c] = (c % 2 == 0);
+      }
+    };
+
+    var setupPositionAdjustPattern = function() {
+
+      var pos = QRUtil.getPatternPosition(_typeNumber);
+
+      for (var i = 0; i < pos.length; i += 1) {
+
+        for (var j = 0; j < pos.length; j += 1) {
+
+          var row = pos[i];
+          var col = pos[j];
+
+          if (_modules[row][col] != null) {
+            continue;
+          }
+
+          for (var r = -2; r <= 2; r += 1) {
+
+            for (var c = -2; c <= 2; c += 1) {
+
+              if (r == -2 || r == 2 || c == -2 || c == 2
+                  || (r == 0 && c == 0) ) {
+                _modules[row + r][col + c] = true;
+              } else {
+                _modules[row + r][col + c] = false;
+              }
+            }
+          }
+        }
+      }
+    };
+
+    var setupTypeNumber = function(test) {
+
+      var bits = QRUtil.getBCHTypeNumber(_typeNumber);
+
+      for (var i = 0; i < 18; i += 1) {
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+        _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
+      }
+
+      for (var i = 0; i < 18; i += 1) {
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+        _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
+      }
+    };
+
+    var setupTypeInfo = function(test, maskPattern) {
+
+      var data = (_errorCorrectionLevel << 3) | maskPattern;
+      var bits = QRUtil.getBCHTypeInfo(data);
+
+      // vertical
+      for (var i = 0; i < 15; i += 1) {
+
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+
+        if (i < 6) {
+          _modules[i][8] = mod;
+        } else if (i < 8) {
+          _modules[i + 1][8] = mod;
+        } else {
+          _modules[_moduleCount - 15 + i][8] = mod;
+        }
+      }
+
+      // horizontal
+      for (var i = 0; i < 15; i += 1) {
+
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+
+        if (i < 8) {
+          _modules[8][_moduleCount - i - 1] = mod;
+        } else if (i < 9) {
+          _modules[8][15 - i - 1 + 1] = mod;
+        } else {
+          _modules[8][15 - i - 1] = mod;
+        }
+      }
+
+      // fixed module
+      _modules[_moduleCount - 8][8] = (!test);
+    };
+
+    var mapData = function(data, maskPattern) {
+
+      var inc = -1;
+      var row = _moduleCount - 1;
+      var bitIndex = 7;
+      var byteIndex = 0;
+      var maskFunc = QRUtil.getMaskFunction(maskPattern);
+
+      for (var col = _moduleCount - 1; col > 0; col -= 2) {
+
+        if (col == 6) col -= 1;
+
+        while (true) {
+
+          for (var c = 0; c < 2; c += 1) {
+
+            if (_modules[row][col - c] == null) {
+
+              var dark = false;
+
+              if (byteIndex < data.length) {
+                dark = ( ( (data[byteIndex] >>> bitIndex) & 1) == 1);
+              }
+
+              var mask = maskFunc(row, col - c);
+
+              if (mask) {
+                dark = !dark;
+              }
+
+              _modules[row][col - c] = dark;
+              bitIndex -= 1;
+
+              if (bitIndex == -1) {
+                byteIndex += 1;
+                bitIndex = 7;
+              }
+            }
+          }
+
+          row += inc;
+
+          if (row < 0 || _moduleCount <= row) {
+            row -= inc;
+            inc = -inc;
+            break;
+          }
+        }
+      }
+    };
+
+    var createBytes = function(buffer, rsBlocks) {
+
+      var offset = 0;
+
+      var maxDcCount = 0;
+      var maxEcCount = 0;
+
+      var dcdata = new Array(rsBlocks.length);
+      var ecdata = new Array(rsBlocks.length);
+
+      for (var r = 0; r < rsBlocks.length; r += 1) {
+
+        var dcCount = rsBlocks[r].dataCount;
+        var ecCount = rsBlocks[r].totalCount - dcCount;
+
+        maxDcCount = Math.max(maxDcCount, dcCount);
+        maxEcCount = Math.max(maxEcCount, ecCount);
+
+        dcdata[r] = new Array(dcCount);
+
+        for (var i = 0; i < dcdata[r].length; i += 1) {
+          dcdata[r][i] = 0xff & buffer.getBuffer()[i + offset];
+        }
+        offset += dcCount;
+
+        var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+        var rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+
+        var modPoly = rawPoly.mod(rsPoly);
+        ecdata[r] = new Array(rsPoly.getLength() - 1);
+        for (var i = 0; i < ecdata[r].length; i += 1) {
+          var modIndex = i + modPoly.getLength() - ecdata[r].length;
+          ecdata[r][i] = (modIndex >= 0)? modPoly.getAt(modIndex) : 0;
+        }
+      }
+
+      var totalCodeCount = 0;
+      for (var i = 0; i < rsBlocks.length; i += 1) {
+        totalCodeCount += rsBlocks[i].totalCount;
+      }
+
+      var data = new Array(totalCodeCount);
+      var index = 0;
+
+      for (var i = 0; i < maxDcCount; i += 1) {
+        for (var r = 0; r < rsBlocks.length; r += 1) {
+          if (i < dcdata[r].length) {
+            data[index] = dcdata[r][i];
+            index += 1;
+          }
+        }
+      }
+
+      for (var i = 0; i < maxEcCount; i += 1) {
+        for (var r = 0; r < rsBlocks.length; r += 1) {
+          if (i < ecdata[r].length) {
+            data[index] = ecdata[r][i];
+            index += 1;
+          }
+        }
+      }
+
+      return data;
+    };
+
+    var createData = function(typeNumber, errorCorrectionLevel, dataList) {
+
+      var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, errorCorrectionLevel);
+
+      var buffer = qrBitBuffer();
+
+      for (var i = 0; i < dataList.length; i += 1) {
+        var data = dataList[i];
+        buffer.put(data.getMode(), 4);
+        buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
+        data.write(buffer);
+      }
+
+      // calc num max data.
+      var totalDataCount = 0;
+      for (var i = 0; i < rsBlocks.length; i += 1) {
+        totalDataCount += rsBlocks[i].dataCount;
+      }
+
+      if (buffer.getLengthInBits() > totalDataCount * 8) {
+        throw 'code length overflow. ('
+          + buffer.getLengthInBits()
+          + '>'
+          + totalDataCount * 8
+          + ')';
+      }
+
+      // end code
+      if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+        buffer.put(0, 4);
+      }
+
+      // padding
+      while (buffer.getLengthInBits() % 8 != 0) {
+        buffer.putBit(false);
+      }
+
+      // padding
+      while (true) {
+
+        if (buffer.getLengthInBits() >= totalDataCount * 8) {
+          break;
+        }
+        buffer.put(PAD0, 8);
+
+        if (buffer.getLengthInBits() >= totalDataCount * 8) {
+          break;
+        }
+        buffer.put(PAD1, 8);
+      }
+
+      return createBytes(buffer, rsBlocks);
+    };
+
+    _this.addData = function(data, mode) {
+
+      mode = mode || 'Byte';
+
+      var newData = null;
+
+      switch(mode) {
+      case 'Byte' :
+        newData = qr8BitByte(data);
+        break;
+      default :
+        throw 'mode:' + mode;
+      }
+
+      _dataList.push(newData);
+      _dataCache = null;
+    };
+
+    _this.isDark = function(row, col) {
+      if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+        throw row + ',' + col;
+      }
+      return _modules[row][col];
+    };
+
+    _this.getModuleCount = function() {
+      return _moduleCount;
+    };
+
+    _this.make = function() {
+      if (_typeNumber < 1) {
+        var typeNumber = 1;
+
+        for (; typeNumber < 40; typeNumber++) {
+          var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, _errorCorrectionLevel);
+          var buffer = qrBitBuffer();
+
+          for (var i = 0; i < _dataList.length; i++) {
+            var data = _dataList[i];
+            buffer.put(data.getMode(), 4);
+            buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
+            data.write(buffer);
+          }
+
+          var totalDataCount = 0;
+          for (var i = 0; i < rsBlocks.length; i++) {
+            totalDataCount += rsBlocks[i].dataCount;
+          }
+
+          if (buffer.getLengthInBits() <= totalDataCount * 8) {
+            break;
+          }
+        }
+
+        _typeNumber = typeNumber;
+      }
+
+      makeImpl(false, getBestMaskPattern() );
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrcode.stringToBytes
+  //---------------------------------------------------------------------
+
+  qrcode.stringToBytesFuncs = {
+    'default' : function(s) {
+      var bytes = [];
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charCodeAt(i);
+        bytes.push(c & 0xff);
+      }
+      return bytes;
+    }
+  };
+
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['default'];
+
+  //---------------------------------------------------------------------
+  // QRMode
+  //---------------------------------------------------------------------
+
+  var QRMode = {
+    MODE_NUMBER :    1 << 0,
+    MODE_ALPHA_NUM : 1 << 1,
+    MODE_8BIT_BYTE : 1 << 2,
+    MODE_KANJI :     1 << 3
+  };
+
+  //---------------------------------------------------------------------
+  // QRErrorCorrectionLevel
+  //---------------------------------------------------------------------
+
+  var QRErrorCorrectionLevel = {
+    L : 1,
+    M : 0,
+    Q : 3,
+    H : 2
+  };
+
+  //---------------------------------------------------------------------
+  // QRMaskPattern
+  //---------------------------------------------------------------------
+
+  var QRMaskPattern = {
+    PATTERN000 : 0,
+    PATTERN001 : 1,
+    PATTERN010 : 2,
+    PATTERN011 : 3,
+    PATTERN100 : 4,
+    PATTERN101 : 5,
+    PATTERN110 : 6,
+    PATTERN111 : 7
+  };
+
+  //---------------------------------------------------------------------
+  // QRUtil
+  //---------------------------------------------------------------------
+
+  var QRUtil = function() {
+
+    var PATTERN_POSITION_TABLE = [
+      [],
+      [6, 18],
+      [6, 22],
+      [6, 26],
+      [6, 30],
+      [6, 34],
+      [6, 22, 38],
+      [6, 24, 42],
+      [6, 26, 46],
+      [6, 28, 50],
+      [6, 30, 54],
+      [6, 32, 58],
+      [6, 34, 62],
+      [6, 26, 46, 66],
+      [6, 26, 48, 70],
+      [6, 26, 50, 74],
+      [6, 30, 54, 78],
+      [6, 30, 56, 82],
+      [6, 30, 58, 86],
+      [6, 34, 62, 90],
+      [6, 28, 50, 72, 94],
+      [6, 26, 50, 74, 98],
+      [6, 30, 54, 78, 102],
+      [6, 28, 54, 80, 106],
+      [6, 32, 58, 84, 110],
+      [6, 30, 58, 86, 114],
+      [6, 34, 62, 90, 118],
+      [6, 26, 50, 74, 98, 122],
+      [6, 30, 54, 78, 102, 126],
+      [6, 26, 52, 78, 104, 130],
+      [6, 30, 56, 82, 108, 134],
+      [6, 34, 60, 86, 112, 138],
+      [6, 30, 58, 86, 114, 142],
+      [6, 34, 62, 90, 118, 146],
+      [6, 30, 54, 78, 102, 126, 150],
+      [6, 24, 50, 76, 102, 128, 154],
+      [6, 28, 54, 80, 106, 132, 158],
+      [6, 32, 58, 84, 110, 136, 162],
+      [6, 26, 54, 82, 110, 138, 166],
+      [6, 30, 58, 86, 114, 142, 170]
+    ];
+    var G15 = (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0);
+    var G18 = (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0);
+    var G15_MASK = (1 << 14) | (1 << 12) | (1 << 10) | (1 << 4) | (1 << 1);
+
+    var _this = {};
+
+    var getBCHDigit = function(data) {
+      var digit = 0;
+      while (data != 0) {
+        digit += 1;
+        data >>>= 1;
+      }
+      return digit;
+    };
+
+    _this.getBCHTypeInfo = function(data) {
+      var d = data << 10;
+      while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+        d ^= (G15 << (getBCHDigit(d) - getBCHDigit(G15) ) );
+      }
+      return ( (data << 10) | d) ^ G15_MASK;
+    };
+
+    _this.getBCHTypeNumber = function(data) {
+      var d = data << 12;
+      while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+        d ^= (G18 << (getBCHDigit(d) - getBCHDigit(G18) ) );
+      }
+      return (data << 12) | d;
+    };
+
+    _this.getPatternPosition = function(typeNumber) {
+      return PATTERN_POSITION_TABLE[typeNumber - 1];
+    };
+
+    _this.getMaskFunction = function(maskPattern) {
+
+      switch (maskPattern) {
+
+      case QRMaskPattern.PATTERN000 :
+        return function(i, j) { return (i + j) % 2 == 0; };
+      case QRMaskPattern.PATTERN001 :
+        return function(i, j) { return i % 2 == 0; };
+      case QRMaskPattern.PATTERN010 :
+        return function(i, j) { return j % 3 == 0; };
+      case QRMaskPattern.PATTERN011 :
+        return function(i, j) { return (i + j) % 3 == 0; };
+      case QRMaskPattern.PATTERN100 :
+        return function(i, j) { return (Math.floor(i / 2) + Math.floor(j / 3) ) % 2 == 0; };
+      case QRMaskPattern.PATTERN101 :
+        return function(i, j) { return (i * j) % 2 + (i * j) % 3 == 0; };
+      case QRMaskPattern.PATTERN110 :
+        return function(i, j) { return ( (i * j) % 2 + (i * j) % 3) % 2 == 0; };
+      case QRMaskPattern.PATTERN111 :
+        return function(i, j) { return ( (i * j) % 3 + (i + j) % 2) % 2 == 0; };
+
+      default :
+        throw 'bad maskPattern:' + maskPattern;
+      }
+    };
+
+    _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+      var a = qrPolynomial([1], 0);
+      for (var i = 0; i < errorCorrectLength; i += 1) {
+        a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0) );
+      }
+      return a;
+    };
+
+    _this.getLengthInBits = function(mode, type) {
+
+      if (1 <= type && type < 10) {
+
+        // 1 - 9
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 10;
+        case QRMode.MODE_ALPHA_NUM : return 9;
+        case QRMode.MODE_8BIT_BYTE : return 8;
+        case QRMode.MODE_KANJI     : return 8;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else if (type < 27) {
+
+        // 10 - 26
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 12;
+        case QRMode.MODE_ALPHA_NUM : return 11;
+        case QRMode.MODE_8BIT_BYTE : return 16;
+        case QRMode.MODE_KANJI     : return 10;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else if (type < 41) {
+
+        // 27 - 40
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 14;
+        case QRMode.MODE_ALPHA_NUM : return 13;
+        case QRMode.MODE_8BIT_BYTE : return 16;
+        case QRMode.MODE_KANJI     : return 12;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else {
+        throw 'type:' + type;
+      }
+    };
+
+    _this.getLostPoint = function(qrcode) {
+
+      var moduleCount = qrcode.getModuleCount();
+
+      var lostPoint = 0;
+
+      // LEVEL1
+
+      for (var row = 0; row < moduleCount; row += 1) {
+        for (var col = 0; col < moduleCount; col += 1) {
+
+          var sameCount = 0;
+          var dark = qrcode.isDark(row, col);
+
+          for (var r = -1; r <= 1; r += 1) {
+
+            if (row + r < 0 || moduleCount <= row + r) {
+              continue;
+            }
+
+            for (var c = -1; c <= 1; c += 1) {
+
+              if (col + c < 0 || moduleCount <= col + c) {
+                continue;
+              }
+
+              if (r == 0 && c == 0) {
+                continue;
+              }
+
+              if (dark == qrcode.isDark(row + r, col + c) ) {
+                sameCount += 1;
+              }
+            }
+          }
+
+          if (sameCount > 5) {
+            lostPoint += (3 + sameCount - 5);
+          }
+        }
+      };
+
+      // LEVEL2
+
+      for (var row = 0; row < moduleCount - 1; row += 1) {
+        for (var col = 0; col < moduleCount - 1; col += 1) {
+          var count = 0;
+          if (qrcode.isDark(row, col) ) count += 1;
+          if (qrcode.isDark(row + 1, col) ) count += 1;
+          if (qrcode.isDark(row, col + 1) ) count += 1;
+          if (qrcode.isDark(row + 1, col + 1) ) count += 1;
+          if (count == 0 || count == 4) {
+            lostPoint += 3;
+          }
+        }
+      }
+
+      // LEVEL3
+
+      for (var row = 0; row < moduleCount; row += 1) {
+        for (var col = 0; col < moduleCount - 6; col += 1) {
+          if (qrcode.isDark(row, col)
+              && !qrcode.isDark(row, col + 1)
+              &&  qrcode.isDark(row, col + 2)
+              &&  qrcode.isDark(row, col + 3)
+              &&  qrcode.isDark(row, col + 4)
+              && !qrcode.isDark(row, col + 5)
+              &&  qrcode.isDark(row, col + 6) ) {
+            lostPoint += 40;
+          }
+        }
+      }
+
+      for (var col = 0; col < moduleCount; col += 1) {
+        for (var row = 0; row < moduleCount - 6; row += 1) {
+          if (qrcode.isDark(row, col)
+              && !qrcode.isDark(row + 1, col)
+              &&  qrcode.isDark(row + 2, col)
+              &&  qrcode.isDark(row + 3, col)
+              &&  qrcode.isDark(row + 4, col)
+              && !qrcode.isDark(row + 5, col)
+              &&  qrcode.isDark(row + 6, col) ) {
+            lostPoint += 40;
+          }
+        }
+      }
+
+      // LEVEL4
+
+      var darkCount = 0;
+
+      for (var col = 0; col < moduleCount; col += 1) {
+        for (var row = 0; row < moduleCount; row += 1) {
+          if (qrcode.isDark(row, col) ) {
+            darkCount += 1;
+          }
+        }
+      }
+
+      var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+      lostPoint += ratio * 10;
+
+      return lostPoint;
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // QRMath
+  //---------------------------------------------------------------------
+
+  var QRMath = function() {
+
+    var EXP_TABLE = new Array(256);
+    var LOG_TABLE = new Array(256);
+
+    // initialize tables
+    for (var i = 0; i < 8; i += 1) {
+      EXP_TABLE[i] = 1 << i;
+    }
+    for (var i = 8; i < 256; i += 1) {
+      EXP_TABLE[i] = EXP_TABLE[i - 4]
+        ^ EXP_TABLE[i - 5]
+        ^ EXP_TABLE[i - 6]
+        ^ EXP_TABLE[i - 8];
+    }
+    for (var i = 0; i < 255; i += 1) {
+      LOG_TABLE[EXP_TABLE[i] ] = i;
+    }
+
+    var _this = {};
+
+    _this.glog = function(n) {
+
+      if (n < 1) {
+        throw 'glog(' + n + ')';
+      }
+
+      return LOG_TABLE[n];
+    };
+
+    _this.gexp = function(n) {
+
+      while (n < 0) {
+        n += 255;
+      }
+
+      while (n >= 256) {
+        n -= 255;
+      }
+
+      return EXP_TABLE[n];
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // qrPolynomial
+  //---------------------------------------------------------------------
+
+  function qrPolynomial(num, shift) {
+
+    if (typeof num.length == 'undefined') {
+      throw num.length + '/' + shift;
+    }
+
+    var _num = function() {
+      var offset = 0;
+      while (offset < num.length && num[offset] == 0) {
+        offset += 1;
+      }
+      var _num = new Array(num.length - offset + shift);
+      for (var i = 0; i < num.length - offset; i += 1) {
+        _num[i] = num[i + offset];
+      }
+      return _num;
+    }();
+
+    var _this = {};
+
+    _this.getAt = function(index) {
+      return _num[index];
+    };
+
+    _this.getLength = function() {
+      return _num.length;
+    };
+
+    _this.multiply = function(e) {
+
+      var num = new Array(_this.getLength() + e.getLength() - 1);
+
+      for (var i = 0; i < _this.getLength(); i += 1) {
+        for (var j = 0; j < e.getLength(); j += 1) {
+          num[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i) ) + QRMath.glog(e.getAt(j) ) );
+        }
+      }
+
+      return qrPolynomial(num, 0);
+    };
+
+    _this.mod = function(e) {
+
+      if (_this.getLength() - e.getLength() < 0) {
+        return _this;
+      }
+
+      var ratio = QRMath.glog(_this.getAt(0) ) - QRMath.glog(e.getAt(0) );
+
+      var num = new Array(_this.getLength() );
+      for (var i = 0; i < _this.getLength(); i += 1) {
+        num[i] = _this.getAt(i);
+      }
+
+      for (var i = 0; i < e.getLength(); i += 1) {
+        num[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i) ) + ratio);
+      }
+
+      // recursive call
+      return qrPolynomial(num, 0).mod(e);
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // QRRSBlock
+  //---------------------------------------------------------------------
+
+  var QRRSBlock = function() {
+
+    var RS_BLOCK_TABLE = [
+
+      // L
+      // M
+      // Q
+      // H
+
+      // 1
+      [1, 26, 19],
+      [1, 26, 16],
+      [1, 26, 13],
+      [1, 26, 9],
+
+      // 2
+      [1, 44, 34],
+      [1, 44, 28],
+      [1, 44, 22],
+      [1, 44, 16],
+
+      // 3
+      [1, 70, 55],
+      [1, 70, 44],
+      [2, 35, 17],
+      [2, 35, 13],
+
+      // 4
+      [1, 100, 80],
+      [2, 50, 32],
+      [2, 50, 24],
+      [4, 25, 9],
+
+      // 5
+      [1, 134, 108],
+      [2, 67, 43],
+      [2, 33, 15, 2, 34, 16],
+      [2, 33, 11, 2, 34, 12],
+
+      // 6
+      [2, 86, 68],
+      [4, 43, 27],
+      [4, 43, 19],
+      [4, 43, 15],
+
+      // 7
+      [2, 98, 78],
+      [4, 49, 31],
+      [2, 32, 14, 4, 33, 15],
+      [4, 39, 13, 1, 40, 14],
+
+      // 8
+      [2, 121, 97],
+      [2, 60, 38, 2, 61, 39],
+      [4, 40, 18, 2, 41, 19],
+      [4, 40, 14, 2, 41, 15],
+
+      // 9
+      [2, 146, 116],
+      [3, 58, 36, 2, 59, 37],
+      [4, 36, 16, 4, 37, 17],
+      [4, 36, 12, 4, 37, 13],
+
+      // 10
+      [2, 86, 68, 2, 87, 69],
+      [4, 69, 43, 1, 70, 44],
+      [6, 43, 19, 2, 44, 20],
+      [6, 43, 15, 2, 44, 16],
+
+      // 11
+      [4, 101, 81],
+      [1, 80, 50, 4, 81, 51],
+      [4, 50, 22, 4, 51, 23],
+      [3, 36, 12, 8, 37, 13],
+
+      // 12
+      [2, 116, 92, 2, 117, 93],
+      [6, 58, 36, 2, 59, 37],
+      [4, 46, 20, 6, 47, 21],
+      [7, 42, 14, 4, 43, 15],
+
+      // 13
+      [4, 133, 107],
+      [8, 59, 37, 1, 60, 38],
+      [8, 44, 20, 4, 45, 21],
+      [12, 33, 11, 4, 34, 12],
+
+      // 14
+      [3, 145, 115, 1, 146, 116],
+      [4, 64, 40, 5, 65, 41],
+      [11, 36, 16, 5, 37, 17],
+      [11, 36, 12, 5, 37, 13],
+
+      // 15
+      [5, 109, 87, 1, 110, 88],
+      [5, 65, 41, 5, 66, 42],
+      [5, 54, 24, 7, 55, 25],
+      [11, 36, 12, 7, 37, 13],
+
+      // 16
+      [5, 122, 98, 1, 123, 99],
+      [7, 73, 45, 3, 74, 46],
+      [15, 43, 19, 2, 44, 20],
+      [3, 45, 15, 13, 46, 16],
+
+      // 17
+      [1, 135, 107, 5, 136, 108],
+      [10, 74, 46, 1, 75, 47],
+      [1, 50, 22, 15, 51, 23],
+      [2, 42, 14, 17, 43, 15],
+
+      // 18
+      [5, 150, 120, 1, 151, 121],
+      [9, 69, 43, 4, 70, 44],
+      [17, 50, 22, 1, 51, 23],
+      [2, 42, 14, 19, 43, 15],
+
+      // 19
+      [3, 141, 113, 4, 142, 114],
+      [3, 70, 44, 11, 71, 45],
+      [17, 47, 21, 4, 48, 22],
+      [9, 39, 13, 16, 40, 14],
+
+      // 20
+      [3, 135, 107, 5, 136, 108],
+      [3, 67, 41, 13, 68, 42],
+      [15, 54, 24, 5, 55, 25],
+      [15, 43, 15, 10, 44, 16],
+
+      // 21
+      [4, 144, 116, 4, 145, 117],
+      [17, 68, 42],
+      [17, 50, 22, 6, 51, 23],
+      [19, 46, 16, 6, 47, 17],
+
+      // 22
+      [2, 139, 111, 7, 140, 112],
+      [17, 74, 46],
+      [7, 54, 24, 16, 55, 25],
+      [34, 37, 13],
+
+      // 23
+      [4, 151, 121, 5, 152, 122],
+      [4, 75, 47, 14, 76, 48],
+      [11, 54, 24, 14, 55, 25],
+      [16, 45, 15, 14, 46, 16],
+
+      // 24
+      [6, 147, 117, 4, 148, 118],
+      [6, 73, 45, 14, 74, 46],
+      [11, 54, 24, 16, 55, 25],
+      [30, 46, 16, 2, 47, 17],
+
+      // 25
+      [8, 132, 106, 4, 133, 107],
+      [8, 75, 47, 13, 76, 48],
+      [7, 54, 24, 22, 55, 25],
+      [22, 45, 15, 13, 46, 16],
+
+      // 26
+      [10, 142, 114, 2, 143, 115],
+      [19, 74, 46, 4, 75, 47],
+      [28, 50, 22, 6, 51, 23],
+      [33, 46, 16, 4, 47, 17],
+
+      // 27
+      [8, 152, 122, 4, 153, 123],
+      [22, 73, 45, 3, 74, 46],
+      [8, 53, 23, 26, 54, 24],
+      [12, 45, 15, 28, 46, 16],
+
+      // 28
+      [3, 147, 117, 10, 148, 118],
+      [3, 73, 45, 23, 74, 46],
+      [4, 54, 24, 31, 55, 25],
+      [11, 45, 15, 31, 46, 16],
+
+      // 29
+      [7, 146, 116, 7, 147, 117],
+      [21, 73, 45, 7, 74, 46],
+      [1, 53, 23, 37, 54, 24],
+      [19, 45, 15, 26, 46, 16],
+
+      // 30
+      [5, 145, 115, 10, 146, 116],
+      [19, 75, 47, 10, 76, 48],
+      [15, 54, 24, 25, 55, 25],
+      [23, 45, 15, 25, 46, 16],
+
+      // 31
+      [13, 145, 115, 3, 146, 116],
+      [2, 74, 46, 29, 75, 47],
+      [42, 54, 24, 1, 55, 25],
+      [23, 45, 15, 28, 46, 16],
+
+      // 32
+      [17, 145, 115],
+      [10, 74, 46, 23, 75, 47],
+      [10, 54, 24, 35, 55, 25],
+      [19, 45, 15, 35, 46, 16],
+
+      // 33
+      [17, 145, 115, 1, 146, 116],
+      [14, 74, 46, 21, 75, 47],
+      [29, 54, 24, 19, 55, 25],
+      [11, 45, 15, 46, 46, 16],
+
+      // 34
+      [13, 145, 115, 6, 146, 116],
+      [14, 74, 46, 23, 75, 47],
+      [44, 54, 24, 7, 55, 25],
+      [59, 46, 16, 1, 47, 17],
+
+      // 35
+      [12, 151, 121, 7, 152, 122],
+      [12, 75, 47, 26, 76, 48],
+      [39, 54, 24, 14, 55, 25],
+      [22, 45, 15, 41, 46, 16],
+
+      // 36
+      [6, 151, 121, 14, 152, 122],
+      [6, 75, 47, 34, 76, 48],
+      [46, 54, 24, 10, 55, 25],
+      [2, 45, 15, 64, 46, 16],
+
+      // 37
+      [17, 152, 122, 4, 153, 123],
+      [29, 74, 46, 14, 75, 47],
+      [49, 54, 24, 10, 55, 25],
+      [24, 45, 15, 46, 46, 16],
+
+      // 38
+      [4, 152, 122, 18, 153, 123],
+      [13, 74, 46, 32, 75, 47],
+      [48, 54, 24, 14, 55, 25],
+      [42, 45, 15, 32, 46, 16],
+
+      // 39
+      [20, 147, 117, 4, 148, 118],
+      [40, 75, 47, 7, 76, 48],
+      [43, 54, 24, 22, 55, 25],
+      [10, 45, 15, 67, 46, 16],
+
+      // 40
+      [19, 148, 118, 6, 149, 119],
+      [18, 75, 47, 31, 76, 48],
+      [34, 54, 24, 34, 55, 25],
+      [20, 45, 15, 61, 46, 16]
+    ];
+
+    var qrRSBlock = function(totalCount, dataCount) {
+      var _this = {};
+      _this.totalCount = totalCount;
+      _this.dataCount = dataCount;
+      return _this;
+    };
+
+    var _this = {};
+
+    var getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+
+      switch(errorCorrectionLevel) {
+      case QRErrorCorrectionLevel.L :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+      case QRErrorCorrectionLevel.M :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+      case QRErrorCorrectionLevel.Q :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+      case QRErrorCorrectionLevel.H :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+      default :
+        return undefined;
+      }
+    };
+
+    _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+
+      var rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+
+      if (typeof rsBlock == 'undefined') {
+        throw 'bad rs block @ typeNumber:' + typeNumber +
+            '/errorCorrectionLevel:' + errorCorrectionLevel;
+      }
+
+      var length = rsBlock.length / 3;
+
+      var list = [];
+
+      for (var i = 0; i < length; i += 1) {
+
+        var count = rsBlock[i * 3 + 0];
+        var totalCount = rsBlock[i * 3 + 1];
+        var dataCount = rsBlock[i * 3 + 2];
+
+        for (var j = 0; j < count; j += 1) {
+          list.push(qrRSBlock(totalCount, dataCount) );
+        }
+      }
+
+      return list;
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // qrBitBuffer
+  //---------------------------------------------------------------------
+
+  var qrBitBuffer = function() {
+
+    var _buffer = [];
+    var _length = 0;
+
+    var _this = {};
+
+    _this.getBuffer = function() {
+      return _buffer;
+    };
+
+    _this.getAt = function(index) {
+      var bufIndex = Math.floor(index / 8);
+      return ( (_buffer[bufIndex] >>> (7 - index % 8) ) & 1) == 1;
+    };
+
+    _this.put = function(num, length) {
+      for (var i = 0; i < length; i += 1) {
+        _this.putBit( ( (num >>> (length - i - 1) ) & 1) == 1);
+      }
+    };
+
+    _this.getLengthInBits = function() {
+      return _length;
+    };
+
+    _this.putBit = function(bit) {
+
+      var bufIndex = Math.floor(_length / 8);
+      if (_buffer.length <= bufIndex) {
+        _buffer.push(0);
+      }
+
+      if (bit) {
+        _buffer[bufIndex] |= (0x80 >>> (_length % 8) );
+      }
+
+      _length += 1;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qr8BitByte
+  //---------------------------------------------------------------------
+
+  var qr8BitByte = function(data) {
+
+    var _mode = QRMode.MODE_8BIT_BYTE;
+    var _data = data;
+    var _bytes = qrcode.stringToBytes(data);
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _bytes.length;
+    };
+
+    _this.write = function(buffer) {
+      for (var i = 0; i < _bytes.length; i += 1) {
+        buffer.put(_bytes[i], 8);
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // returns qrcode function.
+
+  return qrcode;
+}();
+return qrcode;
+})();
+
+/* Draws a piece of text as a QR code made of plain table cells: no image, no attachment, nothing stored on any website, so it
+   shows in Gmail, Outlook and phone mail apps and travels inside the email itself. One black or white square is px pixels.
+   Squares of the same colour in a row are joined with colspan to keep the email small, and the first row is written square by
+   square so every column keeps its exact width. The tiny font-size on each cell is there only because Outlook for Windows
+   otherwise makes every row at least one line of text tall, which would stretch the code. opt.compact leaves that (and the
+   per-cell widths) out: it is used for the copy-and-paste email, where the embedded logo already takes about half of Gmail's
+   102 KB size limit. Level M means the code still reads if a few squares are lost. Returns '' if the text cannot be drawn. */
+function qrTableHTML(text, opt){
+  opt = opt || {};
+  const t = String(text == null ? '' : text);
+  if(!/^[\x20-\x7E]+$/.test(t)) return '';              // only plain characters: links are always like that
+  const qr = QRGEN(0, 'M');
+  qr.addData(t, 'Byte');
+  qr.make();
+  const n = qr.getModuleCount();
+  const px = n <= 49 ? 4 : 3;                           // a 41-square code is 164 px wide, which fits a phone screen
+  const full = !opt.compact;
+  const tiny = full ? ' style="font-size:1px"' : '';
+  const cell = function(dark, span, sized, first){
+    return '<td' + (span > 1 ? ' colspan="' + span + '"' : '') + (sized ? ' width="' + (span * px) + '"' : '') +
+      (first ? ' height="' + px + '"' : '') + (dark ? ' bgcolor="#000000"' : '') + tiny + '></td>';
+  };
+  let rows = '';
+  for(let r = 0; r < n; r++){
+    let cells = '', c = 0;
+    if(r === 0){
+      for(; c < n; c++) cells += cell(qr.isDark(0, c), 1, true, c === 0);
+    }else{
+      while(c < n){
+        const dark = qr.isDark(r, c);
+        let k = c + 1;
+        while(k < n && qr.isDark(r, k) === dark) k++;
+        cells += cell(dark, k - c, full, c === 0);
+        c = k;
+      }
+    }
+    rows += '<tr>' + cells + '</tr>';
+  }
+  const w = n * px;
+  return '<table role="img" aria-label="' + escapeHTML(opt.label || 'QR code') + '" width="' + w + '" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" ' +
+    'style="width:' + w + 'px;border-collapse:collapse;table-layout:fixed;background-color:#FFFFFF;-webkit-print-color-adjust:exact;print-color-adjust:exact;">' + rows + '</table>';
+}
+
+/* ---------- the QR code at the bottom of every report email ---------- */
+/* The saved address of the Client Concern page, only when it is a clean https address. Blank = the QR code is switched off. */
 function concernPageUrl(){
   const v = String(CONFIG.concernPageUrl || '').trim();
   if(!v) return '';
@@ -16207,39 +17538,39 @@ function concernPageUrl(){
     return u.href;
   }catch(e){ return ''; }
 }
-/* The link for one report: the page address + this report's private code. Blank when either is missing. */
+/* The link for one report: the page address + this report's private code. Blank when either is missing.
+   This is what the QR code holds. It is never shown as a clickable link in the email. */
 function concernLinkFor(d){
   const base = concernPageUrl(), tok = String((d && d.concernToken) || '').trim();
   if(!base || !/^[A-Za-z0-9_-]{16,128}$/.test(tok)) return '';
   try{ const u = new URL(base); u.searchParams.set('t', tok); return u.href; }catch(e){ return ''; }
 }
-/* The lines added at the very bottom of the plain-text email (and of a chat message). */
-function concernTextBlock(d){
-  const link = concernLinkFor(d);
-  if(!link) return [];
-  return ['', '----------------------------------------', 'HAD A PROBLEM WITH THIS REPORT OR OUR SERVICE?', 'Please tell us here. It takes about a minute, and our management team will look into it:', link];
-}
-/* The highlighted box at the very bottom of the designed email (a table row, so it works in Gmail, Outlook and phones). */
-function concernEmailRowHTML(d){
+/* The highlighted box at the very bottom of the designed email (a table row, so it works in Gmail, Outlook and phones).
+   It holds a QR code, not a link: the client scans it with a phone camera and the Client Concern page opens for this report.
+   opts.compactQr = the smaller drawing used for the copy-and-paste email (see qrTableHTML). */
+function concernEmailRowHTML(d, opts){
   const link = concernLinkFor(d);
   if(!link) return '';
+  let code = '';
+  try{ code = qrTableHTML(link, { compact: !!(opts && opts.compactQr), label: 'QR code to report a concern about this report' }); }catch(e){ code = ''; }
+  if(!code) return '';                                    // never a box without a working code
   const F = 'font-family:Arial,Helvetica,sans-serif;';
   const RED = '#D4161C', INK = '#1F2025', SOFT = '#5B6068', MUTED = '#8A8E96';
-  const u = escapeHTML(link);
   return '<tr><td style="padding:0 28px 30px 28px;">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#FFF6DD;border:1px solid #EFD28A;border-left:5px solid ' + RED + ';border-radius:10px;border-collapse:separate;"><tr><td style="padding:20px 22px;' + F + '">' +
       '<div style="margin:0 0 6px 0;font-size:11px;line-height:16px;font-weight:bold;letter-spacing:1.4px;color:' + RED + ';">CLIENT CONCERN</div>' +
       '<div style="margin:0 0 8px 0;font-size:18px;line-height:26px;font-weight:bold;color:' + INK + ';">Had a problem with this report or our service?</div>' +
-      '<div style="margin:0 0 16px 0;font-size:15px;line-height:24px;color:' + SOFT + ';">Please tell us. It takes about a minute, and our management team will look into it.</div>' +
-      '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" bgcolor="' + RED + '" style="background-color:' + RED + ';border-radius:8px;"><a href="' + u + '" target="_blank" style="display:inline-block;padding:13px 26px;' + F + 'font-size:15px;line-height:20px;font-weight:bold;color:#FFFFFF;text-decoration:none;border-radius:8px;">Report a concern</a></td></tr></table>' +
-      '<div style="margin:14px 0 0 0;font-size:12px;line-height:19px;color:' + MUTED + ';">If the button does not open, copy this link into your browser:<br><a href="' + u + '" target="_blank" style="color:' + SOFT + ';text-decoration:underline;word-break:break-all;">' + u + '</a></div>' +
+      '<div style="margin:0 0 16px 0;font-size:15px;line-height:24px;color:' + SOFT + ';">Please tell us. Point your phone&rsquo;s camera at the QR code below. It takes about a minute, and our management team will look into it.</div>' +
+      '<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto 12px auto;"><tr><td bgcolor="#FFFFFF" style="background-color:#FFFFFF;padding:12px;border:1px solid #EFD28A;border-radius:8px;">' + code + '</td></tr></table>' +
+      '<div style="margin:0 0 2px 0;font-size:14px;line-height:20px;font-weight:bold;text-align:center;color:' + INK + ';">Scan to report a concern</div>' +
+      '<div style="margin:0;font-size:12px;line-height:19px;text-align:center;color:' + MUTED + ';">This QR code works for this report only.</div>' +
     '</td></tr></table></td></tr>';
 }
-/* A line on the Review and send screen that says plainly whether this email carries the link. */
+/* A line on the Review and send screen that says plainly whether this email carries the QR code. */
 function concernLinkBannerHTML(d){
-  if(concernLinkFor(d)) return '<div class="helper-banner">' + icon('info') + '<span>The email ends with a <strong>Report a concern</strong> button, so the client can tell us about a problem in one tap. The link works for this report only.</span></div>';
-  if(!concernPageUrl()) return '<div class="helper-banner amber">' + icon('alert') + '<span>The <strong>Report a concern</strong> link is <strong>not switched on yet</strong>, so this email goes out without it. An admin can switch it on in Settings &rarr; Client concerns.</span></div>';
-  return '<div class="helper-banner amber">' + icon('alert') + '<span>This report has no concern link yet, so this email goes out without it. The one-time database command in Settings &rarr; Client concerns gives every report its link.</span></div>';
+  if(concernLinkFor(d)) return '<div class="helper-banner">' + icon('info') + '<span>The email ends with a <strong>client concern QR code</strong>, so the client can scan it to tell us about a problem. The code works for this report only.</span></div>';
+  if(!concernPageUrl()) return '<div class="helper-banner amber">' + icon('alert') + '<span>The <strong>client concern QR code</strong> is <strong>not switched on yet</strong>, so this email goes out without it. An admin can switch it on in Settings &rarr; Client concerns.</span></div>';
+  return '<div class="helper-banner amber">' + icon('alert') + '<span>This report has no concern code yet, so this email goes out without the QR code. The one-time database command in Settings &rarr; Client concerns gives every report its code.</span></div>';
 }
 
 /* ---------- the connection check (used by "Save and switch on") ---------- */
@@ -16291,16 +17622,16 @@ function ccSettingsCardHTML(){
   let h = '<h2 style="font-size:21px;margin-bottom:16px;">Client concerns</h2>';
   h += '<div class="card" style="margin-bottom:16px;">';
   h += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:10px;">';
-  h += '<h3 class="section-title" style="font-size:15px;">&ldquo;Report a concern&rdquo; link in the report email</h3>';
+  h += '<h3 class="section-title" style="font-size:15px;">&ldquo;Report a concern&rdquo; QR code in the report email</h3>';
   h += '<span id="ccPill">' + ccPillHTML(!!url) + '</span>';
   h += '</div>';
-  h += '<p class="section-hint">Every report email ends with a highlighted <strong>Report a concern</strong> button. The client taps it, a form opens already filled in with that report&rsquo;s details, and what they write arrives in <strong>Client Concerns</strong> in this app. Each link works for one report only. Until you switch it on below, emails go out without the button.</p>';
+  h += '<p class="section-hint">Every report email ends with a highlighted <strong>Client concern</strong> box with a <strong>QR code</strong>. The client scans it with their phone camera, a form opens already filled in with that report&rsquo;s details, and what they write arrives in <strong>Client Concerns</strong> in this app. Each QR code works for one report only. Until you switch it on below, emails go out without it.</p>';
   h += '<h3 class="section-title" style="font-size:15px;margin:14px 0 8px;">Set it up (about 15 minutes, once)</h3>';
   h += '<ol style="margin:0 0 14px;padding-left:18px;font-size:13.5px;color:var(--ink-soft);line-height:1.8;">' +
     '<li>Press <strong>Copy the database command</strong>. In <span class="pill-mono">supabase.com</span> open this app&rsquo;s project, go to <strong>SQL Editor &rarr; New query</strong>, paste it and press <strong>Run</strong>.</li>' +
     '<li>Press <strong>Copy concern-link code</strong>. In <strong>Edge Functions</strong> press <strong>Deploy a new function &rarr; Via Editor</strong>, name it exactly <span class="pill-mono">concern-link</span>, replace the sample code with the copied code and press <strong>Deploy</strong>. Open the function&rsquo;s settings and switch <strong>Verify JWT</strong> <strong>off</strong>.</li>' +
     '<li>Do the same with <strong>Copy concern-submit code</strong>, naming the function exactly <span class="pill-mono">concern-submit</span> (Verify JWT <strong>off</strong> again).</li>' +
-    '<li>Put the <strong>Client Concern page</strong> file on your website (for example next to this app&rsquo;s <span class="pill-mono">index.html</span> as <span class="pill-mono">client-concern.html</span>). Paste its full address below and press <strong>Save and switch on</strong>. The app first checks that everything answers, and only then switches the link on.</li>' +
+    '<li>Put the <strong>Client Concern page</strong> file on your website (for example next to this app&rsquo;s <span class="pill-mono">index.html</span> as <span class="pill-mono">client-concern.html</span>). Paste its full address below and press <strong>Save and switch on</strong>. The app first checks that everything answers, and only then switches the QR code on.</li>' +
     '</ol>';
   h += '<button class="btn btn-secondary btn-block" id="ccCopySql" type="button" style="margin-bottom:8px;">Copy the database command</button>';
   h += '<button class="btn btn-secondary btn-block" id="ccCopyLink" type="button" style="margin-bottom:8px;">Copy concern-link code</button>';
@@ -16359,7 +17690,7 @@ function ccWireSettings(wrap){
       await saveAppSettings({ concern_page_url: addr });
       CONFIG.concernPageUrl = addr; input.value = addr;
       q('#ccPill').innerHTML = ccPillHTML(true);
-      toast(pg === 'unknown' ? 'Switched on. The page is on another website, so I could not look at it from here: press Open the page to make sure it opens.' : 'Switched on for all devices. New report emails now end with the Report a concern button.', 'success', 9000);
+      toast(pg === 'unknown' ? 'Switched on. The page is on another website, so I could not look at it from here: press Open the page to make sure it opens.' : 'Switched on for all devices. New report emails now end with the client concern QR code.', 'success', 9000);
     }catch(err){
       console.error('Concern link save failed', err);
       if(accessIsMissingTable(err) || /concern_page_url|column|schema cache/i.test(String((err && err.message) || ''))){ showSqlHelp(); }
@@ -16369,14 +17700,14 @@ function ccWireSettings(wrap){
     }
   });
   q('#ccOff').addEventListener('click', async function(){
-    if(!concernPageUrl()){ toast('The link is already switched off.', 'success'); return; }
+    if(!concernPageUrl()){ toast('The QR code is already switched off.', 'success'); return; }
     const btn = q('#ccOff'); btn.disabled = true;
     try{
       await saveAppSettings({ concern_page_url: null });
       CONFIG.concernPageUrl = '';
       q('#set_ccUrl').value = '';
       q('#ccPill').innerHTML = ccPillHTML(false);
-      toast('Switched off. New report emails go out without the Report a concern button.', 'success');
+      toast('Switched off. New report emails go out without the client concern QR code.', 'success');
     }catch(err){ console.error(err); toast('Could not switch it off: ' + ((err && err.message) || 'please try again.'), 'error'); }
     btn.disabled = false;
   });
@@ -16516,7 +17847,7 @@ function renderConcerns(){
   const wrap = document.createElement('div');
   wrap.innerHTML = '<div class="wizard-top"><span class="eyebrow">Client Concerns</span></div>' +
     '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px;"><h2 style="font-size:21px;">Client Concerns</h2><button class="btn btn-ghost btn-sm" id="ccRefresh" type="button">' + icon('refresh') + ' Refresh</button></div>' +
-    '<p class="section-hint">Problems clients reported with the <strong>Report a concern</strong> button at the bottom of the report email. What the client sent is shown exactly as they sent it.</p>' +
+    '<p class="section-hint">Problems clients reported by scanning the <strong>QR code</strong> at the bottom of the report email. What the client sent is shown exactly as they sent it.</p>' +
     '<div id="ccTools" hidden><input class="input" id="ccSearch" type="search" placeholder="Search by name, report number, reference…" aria-label="Search concerns" style="margin-bottom:10px;"><div class="chip-group" id="ccChips" role="group" aria-label="Show" style="margin-bottom:12px;"></div></div>' +
     '<div id="ccList" class="skel-list" role="status" aria-label="Loading"><span class="skel-row"></span><span class="skel-row"></span><span class="skel-row"></span></div>';
   const list = qs('#ccList', wrap), tools = qs('#ccTools', wrap), chips = qs('#ccChips', wrap), search = qs('#ccSearch', wrap);
@@ -16531,7 +17862,7 @@ function renderConcerns(){
     qsa('.chip', chips).forEach(function(c){ c.addEventListener('click', function(){ ccState.filter = c.dataset.f; draw(); }); });
     const shown = ccVisible(rows);
     if(!rows.length){
-      list.innerHTML = '<div class="empty-state">' + icon('inbox') + '<h3>No client concerns yet</h3><p>When a client uses the <strong>Report a concern</strong> button in a report email, it appears here.</p></div>';
+      list.innerHTML = '<div class="empty-state">' + icon('inbox') + '<h3>No client concerns yet</h3><p>When a client scans the <strong>QR code</strong> in a report email, it appears here.</p></div>';
       return;
     }
     if(!shown.length){ list.innerHTML = '<div class="empty-state">' + icon('inbox') + '<h3>Nothing here</h3><p>No concerns match this view. Try another filter or clear the search.</p></div>'; return; }
@@ -16706,7 +18037,7 @@ const PERM_GROUPS = [
     { k:'reports.view_own',   label:'See their own reports', hint:'Opens the Job Reports list, showing only the reports they submitted.' },
     { k:'reports.view_all',   label:'See everyone’s reports', hint:'Every report from every technician and area.', needs:'reports.view_own' },
     { k:'reports.download_pdf', label:'Download report PDFs', hint:'Save or print the PDF of a report they can see.', needs:'reports.view_own' },
-    { k:'reports.edit',       label:'Edit a report that is waiting for approval', hint:'Change the details of a report before it is approved. Saving a correction needs the one-time \u201cReport editing\u201d database command (Positions tab), run once.', needs:'reports.view_own', db:true },
+    { k:'reports.edit',       label:'Edit a report that is waiting for approval', hint:'Change the details of a report before it is approved.', needs:'reports.view_own', db:true },
     { k:'reports.approve',    label:'Approve reports', hint:'Mark a report as approved so it can be emailed to the client. The approver\u2019s name is printed on the PDF. The Technician position can never approve.', needs:'reports.view_own', db:true },
     { k:'reports.send_email', label:'Email approved reports to clients', hint:'Use Review and send email on an approved report.', needs:'reports.view_own', db:true },
     { k:'reports.delete',     label:'Delete reports', hint:'Permanently removes the report, its photos and its PDF.', needs:'reports.view_own', db:true, danger:true }
@@ -16754,7 +18085,7 @@ const PERM_GROUPS = [
     { k:'notifications.view', label:'See notifications', hint:'Open the bell and the Notifications screen.' }
   ]},
   { key:'concerns', label:'Client concerns', perms:[
-    { k:'concerns.view',   label:'See client concerns', hint:'Open Client Concerns: what clients report with the link in the report email. The database shows them only to Supervisors, Managers and Admins.' },
+    { k:'concerns.view',   label:'See client concerns', hint:'Open Client Concerns: what clients report with the QR code in the report email. The database shows them only to Supervisors, Managers and Admins.' },
     { k:'concerns.manage', label:'Update client concerns', hint:'Change the status and add internal notes.', needs:'concerns.view', db:true }
   ]},
   { key:'settings', label:'Settings', perms:[
@@ -17178,150 +18509,188 @@ function showAccessSql(){
   });
 }
 
-/* Report editing: one-time database command (same idea as ACCESS_SQL). Without it the database lets only an administrator save a corrected
-   report, so any other account that has "Edit a report that is waiting for approval" switched on is refused with
-   "new row violates row-level security policy". The text is exactly the file edit-reports-by-position.sql. */
-const EDIT_SQL = [
-  "-- Gepestcon Co. - REPORT EDITING for accounts made in User Management. One-time database setup.",
+const EDIT_RULES_SQL = [
+  "-- Gepestcon Co. - LET POSITIONS EDIT REPORTS. One-time database update.",
   "-- Run in Supabase > SQL Editor > New query > paste > Run. Safe to run again.",
   "--",
-  "-- It fixes:  \"Could not save the changes: new row violates row-level security policy.\"",
-  "-- Until now the database only let an administrator save a corrected report, even when User Management had",
-  "-- \"Edit a report that is waiting for approval\" switched on for that person's position. This makes the database follow",
-  "-- User Management: a person whose position has that switch on can save corrections to a report that is STILL WAITING",
-  "-- FOR APPROVAL, and only to that. An approved report stays locked. It only ADDS rules: nothing that was already there is",
-  "-- changed or removed (the \"drop policy\" lines only replace this script's own rules when you run it a second time), and",
-  "-- everything that worked before works the same. If the database is not shaped as expected it stops first, with a message.",
+  "-- WHAT IT FIXES",
+  "--   In User Management a position can be given \"Edit a report that is waiting for approval\". The app then shows the Edit button,",
+  "--   but the database still lets only administrators save a changed report and its photos, signatures and PDF, so Save changes fails",
+  "--   with \"new row violates row-level security policy\". This update makes the database follow the same permission.",
+  "--",
+  "-- WHAT IT DOES (it only ADDS permission. Nothing is removed, and nobody else gets anything new)",
+  "--   A signed-in person may save changes to a report, and to its photos, signatures and PDF, only when ALL of these are true:",
+  "--     - their position has \"Edit a report that is waiting for approval\" switched on in User Management",
+  "--     - the report is still waiting for approval (a report that is approved stays locked)",
+  "--     - it is their own report, or their position can see everyone's reports",
+  "--   Administrators keep full access. A position without this permission gets exactly what it had before.",
+  "--   It does not change who may approve, email or delete reports.",
+  "--   It needs the one-time setup of User Management (the positions tables) to have been run already.",
   "",
-  "-- 0) Safety check first. If this database is not shaped the way the app expects, STOP with a clear message and change nothing.",
-  "do $$",
-  "declare v_missing text;",
-  "begin",
-  "  select string_agg(c.rel || '.' || c.col, ', ') into v_missing",
-  "    from (values ('public.profiles', 'id'), ('public.profiles', 'role'), ('public.profiles', 'active'),",
-  "                 ('public.reports', 'id'), ('public.reports', 'technician_id'), ('public.reports', 'email_status'),",
-  "                 ('storage.objects', 'bucket_id'), ('storage.objects', 'name')) as c(rel, col)",
-  "   where not exists (select 1 from pg_attribute a where a.attrelid = to_regclass(c.rel) and a.attname = c.col and not a.attisdropped);",
-  "  if v_missing is not null then",
-  "    raise exception 'Report editing setup stopped, nothing was changed. This database does not have: %', v_missing;",
-  "  end if;",
-  "end $$;",
+  "-- 1) Is one permission switched on for a position, the way the app works it out? (the three built-in positions use the app's",
+  "--    recommended settings for anything an administrator has not saved)",
+  "create or replace function public.app_perm_flag(p_saved jsonb, p_key text, p_perm text)",
+  "returns boolean language sql immutable set search_path = public as $$",
+  "  select case",
+  "    when jsonb_typeof(p_saved -> p_perm) = 'boolean' then (p_saved ->> p_perm)::boolean",
+  "    when p_key in ('technician', 'supervisor', 'manager') then",
+  "      case p_perm",
+  "        when 'reports.view_own' then true",
+  "        when 'reports.view_all' then p_key in ('supervisor', 'manager')",
+  "        else false",
+  "      end",
+  "    else false",
+  "  end;",
+  "$$;",
   "",
-  "-- 1) Does the signed-in person's position have a permission switched on in User Management?",
-  "--    (An administrator always has every permission. An inactive person has none.)",
-  "create or replace function public.gepestcon_has_permission(p_perm text)",
-  "returns boolean",
-  "language plpgsql stable security definer set search_path = public as $$",
+  "-- 2) Does the signed-in person's position allow this report permission? Any problem reading the tables means \"no\".",
+  "create or replace function public.app_position_allows(p_perm text)",
+  "returns boolean language plpgsql stable security definer set search_path = public as $$",
   "declare",
-  "  v_role    text;",
-  "  v_active  boolean;",
-  "  v_key     text;",
-  "  v_saved   jsonb;",
-  "  v_builtin boolean;",
+  "  v_uid    uuid := auth.uid();",
+  "  v_role   text;",
+  "  v_active boolean;",
+  "  v_key    text;",
+  "  v_saved  jsonb;",
   "begin",
-  "  if auth.uid() is null then return false; end if;",
-  "  select p.role::text, coalesce(p.active, true) into v_role, v_active from public.profiles p where p.id = auth.uid();",
-  "  if not found or not v_active then return false; end if;",
+  "  if v_uid is null then return false; end if;",
+  "  select p.role::text, p.active into v_role, v_active from public.profiles p where p.id = v_uid;",
+  "  if not found or v_active is false then return false; end if;",
   "  if v_role = 'admin' then return true; end if;",
-  "",
-  "  -- the person's position: a custom one given in User Management, otherwise the built-in one that matches their role",
-  "  v_key := null;",
-  "  if to_regclass('public.user_positions') is not null and to_regclass('public.access_positions') is not null then",
-  "    select ap.key into v_key",
-  "      from public.user_positions up",
-  "      join public.access_positions ap on ap.key = up.position_key",
-  "     where up.user_id = auth.uid();",
-  "  end if;",
+  "  if p_perm is null or p_perm not in ('reports.view_own', 'reports.view_all', 'reports.edit') then return false; end if;",
+  "  -- the position given in User Management, otherwise the one that matches the person's role",
+  "  select up.position_key into v_key from public.user_positions up",
+  "   where up.user_id = v_uid and exists (select 1 from public.access_positions a where a.key = up.position_key);",
   "  if v_key is null then",
   "    v_key := case when v_role in ('technician', 'supervisor', 'manager') then v_role else 'technician' end;",
   "  end if;",
-  "  v_builtin := v_key in ('technician', 'supervisor', 'manager');",
-  "",
-  "  -- what User Management saved for that position",
-  "  v_saved := null;",
-  "  if to_regclass('public.access_positions') is not null then",
-  "    select ap.permissions into v_saved from public.access_positions ap where ap.key = v_key;",
-  "  end if;",
-  "  if v_saved is not null and jsonb_typeof(v_saved) = 'object' and (v_saved -> p_perm) is not null then",
-  "    return (v_saved ->> p_perm) = 'true';",
-  "  end if;",
-  "",
-  "  -- nothing saved for it: custom positions start with everything off; the built-in ones use the app's recommended settings",
-  "  if v_builtin and p_perm = 'reports.view_all' then",
-  "    return v_key in ('supervisor', 'manager');",
-  "  end if;",
-  "  return false;",
+  "  select a.permissions into v_saved from public.access_positions a where a.key = v_key;",
+  "  -- every report permission needs \"See their own reports\" (the app switches them off without it)",
+  "  if not public.app_perm_flag(v_saved, v_key, 'reports.view_own') then return false; end if;",
+  "  return public.app_perm_flag(v_saved, v_key, p_perm);",
   "exception when others then",
-  "  return false;   -- never let a hiccup here block anyone else's upload or save",
-  "end $$;",
-  "grant execute on function public.gepestcon_has_permission(text) to authenticated;",
+  "  return false;",
+  "end;",
+  "$$;",
   "",
-  "-- 2) May the signed-in person change this stored file? Only a file of a report that is still waiting for approval",
-  "--    (reports/<report id>/...), only with the \"Edit a report\" permission, and only a report they may see",
-  "--    (their own, or everyone's when \"See everyone's reports\" is on).",
-  "create or replace function public.gepestcon_can_edit_report_file(p_name text)",
-  "returns boolean",
-  "language plpgsql stable security definer set search_path = public as $$",
+  "-- 3) May the signed-in person edit this report? (a position with the permission, a report still waiting for approval, their own",
+  "--    report or a position that sees everyone's)",
+  "create or replace function public.app_can_edit_report(p_id text)",
+  "returns boolean language plpgsql stable security definer set search_path = public as $$",
   "declare",
-  "  v_owner  text;",
-  "  v_status text;",
+  "  v_uid uuid := auth.uid();",
+  "  v_all boolean;",
+  "  v_ok  boolean;",
   "begin",
-  "  if auth.uid() is null or p_name is null then return false; end if;",
-  "  if split_part(p_name, '/', 1) <> 'reports' or split_part(p_name, '/', 2) = '' then return false; end if;",
-  "  if not public.gepestcon_has_permission('reports.edit') then return false; end if;",
-  "  select r.technician_id::text, r.email_status::text into v_owner, v_status",
-  "    from public.reports r where r.id::text = split_part(p_name, '/', 2);",
-  "  if not found or coalesce(v_status, 'draft') <> 'draft' then return false; end if;",
-  "  return coalesce(v_owner = auth.uid()::text, false) or public.gepestcon_has_permission('reports.view_all');",
+  "  if p_id is null or p_id = '' or v_uid is null then return false; end if;",
+  "  -- the cheap question first: nearly everyone stops here, so the report is only looked up for a position that can edit",
+  "  if not public.app_position_allows('reports.edit') then return false; end if;",
+  "  v_all := public.app_position_allows('reports.view_all');",
+  "  begin",
+  "    select true into v_ok from public.reports r",
+  "     where r.id = p_id::uuid and coalesce(r.email_status, 'draft') = 'draft' and (v_all or r.technician_id::text = v_uid::text);",
+  "  exception when others then   -- report numbers that are not uuid values: compare as text instead",
+  "    select true into v_ok from public.reports r",
+  "     where r.id::text = p_id and coalesce(r.email_status, 'draft') = 'draft' and (v_all or r.technician_id::text = v_uid::text);",
+  "  end;",
+  "  return coalesce(v_ok, false);",
   "exception when others then",
   "  return false;",
-  "end $$;",
-  "grant execute on function public.gepestcon_can_edit_report_file(text) to authenticated;",
+  "end;",
+  "$$;",
   "",
-  "-- 3) The saved photos, signatures and PDF of a report that is still waiting for approval (Storage bucket \"report-media\").",
-  "drop policy if exists gepestcon_report_files_editors_add     on storage.objects;",
-  "drop policy if exists gepestcon_report_files_editors_replace on storage.objects;",
-  "drop policy if exists gepestcon_report_files_editors_remove  on storage.objects;",
-  "create policy gepestcon_report_files_editors_add on storage.objects for insert to authenticated",
-  "  with check (bucket_id = 'report-media' and public.gepestcon_can_edit_report_file(name));",
-  "create policy gepestcon_report_files_editors_replace on storage.objects for update to authenticated",
-  "  using (bucket_id = 'report-media' and public.gepestcon_can_edit_report_file(name))",
-  "  with check (bucket_id = 'report-media' and public.gepestcon_can_edit_report_file(name));",
-  "create policy gepestcon_report_files_editors_remove on storage.objects for delete to authenticated",
-  "  using (bucket_id = 'report-media' and public.gepestcon_can_edit_report_file(name));",
+  "-- 4) The same question for a stored file. The app keeps them at  reports/<report id>/...  (photos, signatures, PDF).",
+  "create or replace function public.app_can_edit_report_file(p_name text)",
+  "returns boolean language sql stable security definer set search_path = public as $$",
+  "  select coalesce(",
+  "    split_part(p_name, '/', 1) = 'reports'",
+  "    and split_part(p_name, '/', 3) <> ''",
+  "    and public.app_can_edit_report(split_part(p_name, '/', 2)),",
+  "    false);",
+  "$$;",
   "",
-  "-- 4) The report itself: it can be changed only while it is waiting for approval, and it stays waiting",
-  "--    (saving a correction can never approve a report).",
-  "drop policy if exists gepestcon_reports_editors_change on public.reports;",
-  "create policy gepestcon_reports_editors_change on public.reports for update to authenticated",
+  "revoke all on function public.app_perm_flag(jsonb, text, text) from public, anon;",
+  "revoke all on function public.app_position_allows(text) from public, anon;",
+  "revoke all on function public.app_can_edit_report(text) from public, anon;",
+  "revoke all on function public.app_can_edit_report_file(text) from public, anon;",
+  "grant execute on function public.app_perm_flag(jsonb, text, text) to authenticated;",
+  "grant execute on function public.app_position_allows(text) to authenticated;",
+  "grant execute on function public.app_can_edit_report(text) to authenticated;",
+  "grant execute on function public.app_can_edit_report_file(text) to authenticated;",
+  "",
+  "-- 5) The report itself: saving changes while it is still waiting for approval (it can not be switched to approved this way)",
+  "drop policy if exists \"Positions may edit a report waiting for approval\" on public.reports;",
+  "create policy \"Positions may edit a report waiting for approval\" on public.reports",
+  "  for update to authenticated",
   "  using (",
-  "    email_status = 'draft'",
-  "    and (select public.gepestcon_has_permission('reports.edit'))",
-  "    and (technician_id::text = auth.uid()::text or (select public.gepestcon_has_permission('reports.view_all')))",
+  "    coalesce(email_status, 'draft') = 'draft'",
+  "    and public.app_position_allows('reports.edit')",
+  "    and (public.app_position_allows('reports.view_all') or technician_id::text = auth.uid()::text)",
   "  )",
   "  with check (",
-  "    email_status = 'draft'",
-  "    and (select public.gepestcon_has_permission('reports.edit'))",
+  "    coalesce(email_status, 'draft') = 'draft'",
+  "    and public.app_position_allows('reports.edit')",
+  "    and (public.app_position_allows('reports.view_all') or technician_id::text = auth.uid()::text)",
   "  );",
   "",
-  "notify pgrst, 'reload schema';",
+  "-- 6) Its photos, signatures and PDF. Saving puts the files over the old ones, which needs read, add, replace and remove.",
+  "drop policy if exists \"Positions may read the files of a report they can edit\" on storage.objects;",
+  "drop policy if exists \"Positions may add the files of a report they can edit\" on storage.objects;",
+  "drop policy if exists \"Positions may replace the files of a report they can edit\" on storage.objects;",
+  "drop policy if exists \"Positions may remove the files of a report they can edit\" on storage.objects;",
   "",
-  "-- To switch this off again later, run these four lines (nothing else was added that needs removing):",
-  "--   drop policy if exists gepestcon_reports_editors_change on public.reports;",
-  "--   drop policy if exists gepestcon_report_files_editors_add on storage.objects;",
-  "--   drop policy if exists gepestcon_report_files_editors_replace on storage.objects;",
-  "--   drop policy if exists gepestcon_report_files_editors_remove on storage.objects;"
+  "create policy \"Positions may read the files of a report they can edit\" on storage.objects",
+  "  for select to authenticated",
+  "  using (bucket_id = 'report-media' and public.app_can_edit_report_file(name));",
+  "create policy \"Positions may add the files of a report they can edit\" on storage.objects",
+  "  for insert to authenticated",
+  "  with check (bucket_id = 'report-media' and public.app_can_edit_report_file(name));",
+  "create policy \"Positions may replace the files of a report they can edit\" on storage.objects",
+  "  for update to authenticated",
+  "  using (bucket_id = 'report-media' and public.app_can_edit_report_file(name))",
+  "  with check (bucket_id = 'report-media' and public.app_can_edit_report_file(name));",
+  "create policy \"Positions may remove the files of a report they can edit\" on storage.objects",
+  "  for delete to authenticated",
+  "  using (bucket_id = 'report-media' and public.app_can_edit_report_file(name));",
+  "",
+  "notify pgrst, 'reload schema';"
 ].join('\n');
-function showEditSql(){
+/* Positions made in User Management can be given "Edit a report", but the database (row-level security) only let administrators
+   save an edited report and its files. EDIT_RULES_SQL teaches the database to follow the same permission. This asks the database
+   whether that one-time command has been run: true = yes, false = not yet, null = could not tell (offline, a hiccup). */
+function accessIsMissingFunction(err){
+  const m = String((err && (err.message || err.details)) || '').toLowerCase(), c = String((err && err.code) || '');
+  return c === 'PGRST202' || c === '42883' || m.indexOf('could not find the function') !== -1 || (m.indexOf('function') !== -1 && m.indexOf('does not exist') !== -1);
+}
+async function editRulesCheck(){
+  try{
+    const r = await sb.rpc('app_position_allows', { p_perm:'reports.edit' });
+    if(!r.error) return true;
+    return accessIsMissingFunction(r.error) ? false : null;
+  }catch(e){ return null; }
+}
+function showEditRulesSql(onChecked){
   const body = openModal(
-    '<p class="small-muted" style="margin-bottom:10px;">One time only: copy this, open <strong>Supabase \u2192 SQL Editor \u2192 New query</strong>, paste it and press <strong>Run</strong> (if Supabase warns about \u201cdestructive\u201d, that is only the safe re-create of its own rules: press Run anyway). Then save the report again. It only adds rules, changes nothing else and is safe to run twice.</p>' +
+    '<p class="small-muted" style="margin-bottom:10px;">One time only. Until this is run, the database may let only administrators save a changed report, so a position that has <strong>Edit a report</strong> switched on can get an error when it presses Save. This makes the database follow your Positions settings. It only adds permission, nothing is taken away, and it is safe to run twice.</p>' +
+    '<p class="small-muted" style="margin-bottom:10px;">Copy it, open <strong>Supabase \u2192 SQL Editor \u2192 New query</strong>, paste it and press <strong>Run</strong>. Then come back and press the second button.</p>' +
     '<textarea id="editSqlBox" readonly style="width:100%;height:220px;font-family:var(--font-mono);font-size:12px;border:1px solid var(--control-border);border-radius:10px;padding:10px;background:var(--field-bg);color:inherit;"></textarea>' +
-    '<button class="btn btn-primary btn-block" id="editSqlCopy" style="margin-top:10px;">Copy the database command</button>',
-    { title:'Report editing: one-time database setup' });
-  const box = qs('#editSqlBox', body); box.value = EDIT_SQL;
+    '<button class="btn btn-primary btn-block" id="editSqlCopy" style="margin-top:10px;">Copy the database command</button>' +
+    '<button class="btn btn-secondary btn-block" id="editSqlCheck" style="margin-top:8px;">I have run it \u2014 check now</button>',
+    { title:'Let positions edit reports' });
+  const box = qs('#editSqlBox', body); box.value = EDIT_RULES_SQL;
   qs('#editSqlCopy', body).addEventListener('click', async function(){
-    try{ await navigator.clipboard.writeText(EDIT_SQL); toast('Copied. Paste it in Supabase \u2192 SQL Editor and press Run.', 'success'); }
+    try{ await navigator.clipboard.writeText(EDIT_RULES_SQL); toast('Copied. Paste it in Supabase \u2192 SQL Editor and press Run.', 'success'); }
     catch(e){ box.focus(); box.select(); toast('Select all and copy the text.', 'error'); }
+  });
+  qs('#editSqlCheck', body).addEventListener('click', async function(){
+    const b = this, label = b.textContent;
+    b.disabled = true; b.textContent = 'Checking\u2026';
+    const ok = await editRulesCheck();
+    b.disabled = false; b.textContent = label;
+    if(ok === true){ closeModal(); toast('Done. Positions that can edit reports can now save their changes.', 'success'); }
+    else if(ok === false) toast('Not found yet. If you just pressed Run, wait a few seconds and try again.', 'error');
+    else toast('Could not check right now. Try again in a moment.', 'error');
+    if(ok !== null && typeof onChecked === 'function') onChecked(ok);
   });
 }
 
@@ -17546,6 +18915,7 @@ function renderUserMgmt(){
     try{ um.people = await listProfiles(); }catch(e){ um.people = []; um.loadError = um.loadError || (e && e.message) || 'Could not load the people.'; }
     try{ const r = await staffFn({ action:'list' }); um.usernames = {}; (r.users || []).forEach(function(u){ if(u.username) um.usernames[u.id] = u.username; }); }catch(e){ um.usernames = {}; }
     try{ await atRefresh(true); }catch(e){}   // the Technician number comes from the Area Technicians lists
+    try{ um.editRules = await editRulesCheck(); }catch(e){ um.editRules = null; }   // has the one-time "let positions edit reports" command been run?
     um.loading = false;
     if(access.resume){ um.tab = access.resume.tab || 'positions'; if(access.resume.key && access.resume.draft){ um.editing = access.resume.key; um.draft = access.resume.draft; um.dirty = !!access.resume.dirty; } access.resume = null; }   // coming back from a preview: the same page, with unsaved edits kept
     draw();
@@ -17586,7 +18956,28 @@ function renderUserMgmt(){
     return '<div class="helper-banner amber">'+icon('info')+'<span><strong>One-time setup needed to save changes.</strong> Until then everyone gets the recommended settings below. ' +
       '<button type="button" class="um-mini" id="umShowSql" style="padding:0 2px;min-height:0;text-decoration:underline;">Show the database command</button></span></div>';
   }
-  function wireSetup(){ const b = qs('#umShowSql', wrap); if(b) b.addEventListener('click', showAccessSql); }
+  function wireEditRules(){
+    const e = qs('#umShowEditSql', wrap); if(e) e.addEventListener('click', function(){ showEditRulesSql(function(ok){ um.editRules = ok; draw(); }); });
+  }
+  function wireSetup(){
+    const b = qs('#umShowSql', wrap); if(b) b.addEventListener('click', showAccessSql);
+    wireEditRules();
+  }
+  /* shown only while a position can edit reports but the one-time database command has not been run (so saving would be refused) */
+  function editRulesBanner(){
+    if(um.editRules !== false) return '';
+    let who;
+    if(um.editing && um.draft){
+      if(!um.draft.permissions['reports.edit']) return '';
+      who = 'This position can edit reports, but';
+    } else {
+      const names = accessAllPositions().filter(function(p){ return p.permissions['reports.edit']; }).map(function(p){ return p.label; });
+      if(!names.length) return '';
+      who = (names.length === 1 ? 'The position ' : 'The positions ') + '<strong>' + names.map(function(n){ return escapeHTML(n); }).join('</strong>, <strong>') + '</strong> can edit reports, but';
+    }
+    return '<div class="helper-banner amber">'+icon('info')+'<span><strong>One more step before editing works.</strong> ' + who + ' until this one-time command is run, the database may let only administrators save those changes, so they can get an error. ' +
+      '<button type="button" class="um-mini" id="umShowEditSql" style="padding:0 2px;min-height:0;text-decoration:underline;">Show the database command</button></span></div>';
+  }
 
   function draw(){
     if(um.loading){ wrap.innerHTML = '<div class="wizard-top"><span class="eyebrow">User Management</span></div><div class="skel-list" role="status" aria-label="Loading"><span class="skel-row"></span><span class="skel-row"></span><span class="skel-row"></span></div>'; return; }
@@ -17600,6 +18991,7 @@ function renderUserMgmt(){
     html += '<p class="section-hint" style="margin-bottom:14px;">Choose what each position can see and do. Administrators always have full access. Changes apply to everyone in that position the next time their app opens or refreshes.</p>';
     if(um.loadError) html += '<div class="helper-banner amber">'+icon('alert')+'<span>'+escapeHTML(um.loadError)+'</span></div>';
     html += setupBanner();
+    html += editRulesBanner();
     html += '<div class="um-tabs" role="tablist"><button type="button" class="um-tab'+(um.tab==='positions'?' is-on':'')+'" data-tab="positions" role="tab">Positions</button><button type="button" class="um-tab'+(um.tab==='people'?' is-on':'')+'" data-tab="people" role="tab">People</button></div>';
     if(um.tab === 'positions') html += positionsHTML(); else html += peopleHTML();
     wrap.innerHTML = html + '<div style="height:84px" aria-hidden="true"></div>';
@@ -17622,17 +19014,13 @@ function renderUserMgmt(){
     h += '<div class="um-actions"><button type="button" class="btn btn-primary" id="umAddPos">'+icon('plus')+' Add a position</button>' +
          '<button type="button" class="btn btn-secondary" id="umRecAll">'+icon('checkSeal')+' Recommended settings for everyone</button></div>';
     h += '<p class="small-muted" style="margin-bottom:14px;">Not sure what to choose? <strong>Recommended settings</strong> gives technicians only the job report forms, and gives supervisors and managers what they normally need. You can change anything afterwards.</p>';
-    const editCard = '<div class="card" style="margin-top:14px;"><h3 class="section-title" style="font-size:15px;margin-bottom:2px;">Report editing</h3>' +
-      '<p class="section-hint" style="margin-bottom:10px;">For anyone whose position has <strong>Edit a report that is waiting for approval</strong> switched on. Run this database command once in Supabase so their corrections can be saved. It changes nothing else.</p>' +
-      '<button type="button" class="btn btn-secondary btn-block" id="umShowEditSql">'+icon('shield')+' Show the report editing database command</button></div>';
-    return h + list + editCard;
+    return h + list;
   }
   function wirePositions(){
     qsa('[data-pos]', wrap).forEach(function(b){ b.addEventListener('click', function(){ openEditor(b.dataset.pos); }); });
     qsa('[data-preview]', wrap).forEach(function(b){ b.addEventListener('click', function(){ previewAs(b.dataset.preview); }); });
     qs('#umAddPos', wrap).addEventListener('click', addPositionModal);
     qs('#umRecAll', wrap).addEventListener('click', recommendedAllModal);
-    const editSqlBtn = qs('#umShowEditSql', wrap); if(editSqlBtn) editSqlBtn.addEventListener('click', showEditSql);
   }
   function isAreaPhone(p){ return p.role !== 'admin' && !String(p.full_name || '').trim() && !(um.usernames && um.usernames[p.id]); }
   function peopleHTML(){
@@ -17904,6 +19292,7 @@ function renderUserMgmt(){
     qsa('input[data-perm]', wrap).forEach(function(cb){ cb.checked = !!um.draft.permissions[cb.dataset.perm]; cb.closest('.um-row').style.opacity = ''; });
     const c = qs('#umCount', wrap); if(c) c.textContent = permCount(um.draft.permissions) + ' of ' + PERM_LIST.length + ' permissions on';
     PERM_GROUPS.forEach(function(g){ const el = qs('[data-gcount="'+g.key+'"]', wrap); if(el) el.textContent = g.perms.filter(function(x){ return um.draft.permissions[x.k]; }).length + '/' + g.perms.length; });
+    const slot = qs('#umEditRulesSlot', wrap); if(slot){ slot.innerHTML = editRulesBanner(); wireEditRules(); }
   }
   function setPerm(k, on){
     const perms = um.draft.permissions;
@@ -17917,6 +19306,7 @@ function renderUserMgmt(){
     html += '<h2 style="font-size:21px;margin-bottom:4px;">'+escapeHTML(d.label)+(d.builtin?'':' <span class="um-pill">Custom</span>')+'</h2>';
     html += '<p class="section-hint" style="margin-bottom:12px;">'+escapeHTML(d.description || 'Choose what this position can see and do.')+'</p>';
     html += setupBanner();
+    html += '<div id="umEditRulesSlot">' + editRulesBanner() + '</div>';   // refreshed live when "Edit a report" is ticked or unticked
     if(!d.builtin){
       html += '<div class="card" style="margin-bottom:14px;">' + field('Position name', 'um_label', 'text', d.label, {required:true}) + field('Short description (optional)', 'um_desc', 'text', d.description, {}) + '</div>';
     }
@@ -18165,7 +19555,7 @@ async function loadSettings(){
     if(s.company_email && !/^\s*(gepestcon_co@yahoo\.com|gepestcon\.team@gmail\.com)\s*$/i.test(String(s.company_email))) CONFIG.companyEmail = s.company_email;
     if(s.mailer_url) CONFIG.mailerUrl = s.mailer_url;          // shared Gmail draft link: every device gets it after login
     if(s.mailer_secret) CONFIG.mailerSecret = s.mailer_secret;
-    CONFIG.concernPageUrl = s.concern_page_url || '';          // the Client Concern page (blank = no link in the emails)
+    CONFIG.concernPageUrl = s.concern_page_url || '';          // the Client Concern page (blank = no QR code in the emails)
     // fix: P3.5-1, see build prompt
     if(s.lto_number) CONFIG.ltoNumber = s.lto_number;
     if(s.lto_expiry) CONFIG.ltoExpiry = s.lto_expiry;
