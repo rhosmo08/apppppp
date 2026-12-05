@@ -6,7 +6,7 @@
 <!-- APP VERSION: the update system reads this number. When a NEWER number is deployed, every device that is on an older number is forced to update.
      To release a new version, change ONLY this number (for example 1.0.0 to 2.0.0) and deploy. Keep it as digits and dots.
      The first number is also the label shown next to the company name in the app: 1.x.x shows V1, 2.x.x shows V2, 3.x.x shows V3 (automatic). -->
-<meta name="app-version" content="4.12.6">
+<meta name="app-version" content="4.13.0">
 <title>GEPESTCON CO — Job Reports</title>
 <meta name="theme-color" content="#F6F5F3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -11388,6 +11388,7 @@ function renderHistory(){
   let html = '<div class="wizard-top"><span class="eyebrow">All reports</span></div>';
   html += '<h2 style="font-size:21px;margin-bottom:4px;">Job Reports</h2>';
   html += '<p class="section-hint" style="margin-bottom:18px;">Every report submitted with this app, shared with your team.</p>';
+  if(can('reports.view_all') && can('reports.download_pdf')){ html += '<div style="margin:0 0 14px;"><button type="button" class="btn btn-secondary btn-sm" id="histDownloadAll">' + icon('download') + ' Download all</button></div>'; }   // V4.13 Download all (js/bulkDownload.js)
   if(accessIsAdmin() && can('reports.delete')){ html += '<div style="margin:0 0 14px;"><button type="button" class="btn btn-danger btn-sm" id="histDeleteAll">' + icon('trash') + ' Delete ALL reports</button></div>'; }   // TEMPORARY, see deleteAllReportsFlow
   html += '<div data-outbox-host></div>';
   html += '<div class="card hist-filters">' +
@@ -11468,6 +11469,8 @@ function renderHistory(){
     qsa('[data-hist-area]', wrap).forEach(function(b){ const on = b.dataset.histArea === ''; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     reload();
   });
+  const dlAllBtn = qs('#histDownloadAll', wrap);
+  if(dlAllBtn){ dlAllBtn.addEventListener('click', function(){ bdOpen(__histState); }); }
   const delAllBtn = qs('#histDeleteAll', wrap);
   if(delAllBtn){ delAllBtn.addEventListener('click', function(){ deleteAllReportsFlow(reload); }); }
   earliestReportYear().then(function(y){
@@ -11536,6 +11539,204 @@ function renderHistList(target){
       loadHistoryPage(target, false);
     });
   }
+}
+;
+/* ============================================================
+   FILE: js/bulkDownload.js
+   ============================================================ */
+"use strict";
+/* ============================================================
+   DOWNLOAD ALL (V4.13): Job Reports > "Download all". Pick one client, a year / month / day and the statuses, and get ONE ZIP:
+     <CLIENT> (JAR <PERIOD>) / NORTH, SOUTH, VRBU, CENTRAL (MAIN OFFICE and NO AREA only when they have reports) / <store no.> - <store name>.pdf
+   The PDFs are the ones already stored with each report (pdf_path): the same file the Download PDF button gives. They are only
+   renamed inside the ZIP; nothing in the app or the stored files is changed. A "/" cannot be used in a folder name, so 7/11 is written 7-11.
+   ============================================================ */
+const BD_CLIENTS = { seven11:'7-11', mcdo:"MCDONALD'S", private:'PRIVATE', government:'GOVERNMENT' };
+const BD_AREAS = ['NORTH', 'SOUTH', 'VRBU', 'CENTRAL'], BD_EXTRA = ['MAIN OFFICE', 'NO AREA'];
+const BD_STATUS = [['manual', 'Approved'], ['sent', 'Emailed'], ['draft', 'Awaiting approval']];
+const BD_PART_BYTES = 900 * 1024 * 1024;   // one ZIP never goes over this (a ZIP cannot pass 4 GB); a bigger job comes as "part 1 of 2", ...
+
+function bdClean(s){ return String(s == null ? '' : s).replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').replace(/^[\s.-]+|[\s.]+$/g, '').slice(0, 120); }
+function bdPeriod(f){
+  if(f.day){ const p = f.day.split('-'); return parseInt(p[2], 10) + ' ' + HIST_MONTHS[parseInt(p[1], 10) - 1].toUpperCase() + ' ' + p[0]; }
+  return (f.month ? HIST_MONTHS[parseInt(f.month, 10) - 1].toUpperCase() + ' ' : '') + f.year;
+}
+function bdRoot(f){ return bdClean(BD_CLIENTS[f.type] + ' (JAR ' + bdPeriod(f) + ')'); }
+function bdFolder(r){ const a = String((r.sign_off && r.sign_off.area) || '').toUpperCase(); return BD_AREAS.indexOf(a) >= 0 ? a : (a === 'MAIN' ? 'MAIN OFFICE' : 'NO AREA'); }
+/* "<store number> - <store name>" for store reports; the client name for Private / Government (they have no store number) */
+function bdBase(r){
+  const c = r.client || {}, no = String(c.storeNumber || '').trim(), nm = String(c.storeName || c.name || '').trim();
+  const store = (r.type === 'seven11' || r.type === 'mcdo') && no ? (nm ? no + ' - ' + nm : no) : nm;
+  return bdClean(store) || bdClean(r.control_display) || 'report';
+}
+/* Gives every report its folder and its file name. Two reports with the same name in the same folder get their service date added,
+   and as a last resort (2), (3)... so no file can ever replace another. */
+function bdPlan(rows){
+  const items = rows.slice().sort(function(a, b){ return String(a.service_date || '').localeCompare(String(b.service_date || '')) || String(a.created_at || '').localeCompare(String(b.created_at || '')); })
+    .map(function(r){ return { r: r, folder: bdFolder(r), base: bdBase(r), file: '' }; });
+  const count = {}, used = {}, order = BD_AREAS.concat(BD_EXTRA);
+  items.forEach(function(it){ const k = it.folder + '|' + it.base.toLowerCase(); count[k] = (count[k] || 0) + 1; });
+  items.forEach(function(it){
+    let name = it.base;
+    if(count[it.folder + '|' + it.base.toLowerCase()] > 1) name += ' (' + (String(it.r.service_date || '').slice(0, 10) || 'no date') + ')';
+    let cand = name, n = 1;
+    while(used[it.folder + '|' + cand.toLowerCase()]){ n++; cand = name + ' (' + n + ')'; }
+    used[it.folder + '|' + cand.toLowerCase()] = 1; it.file = cand + '.pdf';
+  });
+  return items.sort(function(a, b){ return (order.indexOf(a.folder) - order.indexOf(b.folder)) || a.file.localeCompare(b.file, undefined, { numeric: true, sensitivity: 'base' }); });
+}
+/* every matching report (the same date / status rules as the Job Reports list), 1000 at a time */
+async function bdFetchRows(f){
+  const range = reportDateRange(f.year, f.month, f.day), out = [];
+  for(let from = 0; ; from += 1000){
+    let q = sb.from('reports').select('id,type,control_display,service_date,created_at,email_status,pdf_path,client,sign_off').eq('type', f.type).in('email_status', f.statuses);
+    if(reportsOwnOnly()){ q = q.eq('technician_id', state.profile.id); }
+    if(f.dateBy === 'submitted'){
+      const a = range.from.split('-').map(Number), b = range.to.split('-').map(Number);
+      q = q.gte('created_at', new Date(a[0], a[1] - 1, a[2]).toISOString()).lt('created_at', new Date(b[0], b[1] - 1, b[2] + 1).toISOString());
+    } else { q = q.gte('service_date', range.from).lte('service_date', range.to); }
+    const { data, error } = await q.order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999);
+    if(error) throw error;
+    (data || []).forEach(function(x){ out.push(x); });
+    if(!data || data.length < 1000) break;
+  }
+  return out;
+}
+/* A ZIP with folders and binary files, stored without compression (PDFs are already compressed). entries: [{ name, blob, size, crc } | { name:'x/', dir:true }] */
+function bdZipBlob(entries){
+  const enc = new TextEncoder(), parts = [], cen = [], n = new Date(); let off = 0, cenSize = 0;
+  const dd = ((n.getFullYear() - 1980) << 9) | ((n.getMonth() + 1) << 5) | n.getDate(), tt = (n.getHours() << 11) | (n.getMinutes() << 5) | (n.getSeconds() >> 1);
+  entries.forEach(function(e){
+    const nm = enc.encode(e.name), size = e.dir ? 0 : e.size, crc = e.dir ? 0 : e.crc;
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(10, tt, true); lh.setUint16(12, dd, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, nm.length, true);
+    parts.push(new Uint8Array(lh.buffer), nm); if(!e.dir) parts.push(e.blob);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(12, tt, true); ch.setUint16(14, dd, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true); ch.setUint16(28, nm.length, true); ch.setUint32(38, e.dir ? 0x10 : 0, true); ch.setUint32(42, off, true);
+    cen.push(new Uint8Array(ch.buffer), nm); cenSize += 46 + nm.length; off += 30 + nm.length + size;
+  });
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true); end.setUint32(12, cenSize, true); end.setUint32(16, off, true);
+  return new Blob(parts.concat(cen, [new Uint8Array(end.buffer)]), { type: 'application/zip' });
+}
+/* the folders (the four areas always; MAIN OFFICE / NO AREA only when this ZIP has a report for them) followed by the PDFs */
+function bdEntries(root, files){
+  const has = {}; files.forEach(function(e){ has[e.folder] = 1; });
+  const dirs = [root + '/'].concat(BD_AREAS.concat(BD_EXTRA).filter(function(a){ return has[a] || BD_AREAS.indexOf(a) >= 0; }).map(function(a){ return root + '/' + a + '/'; }));
+  return dirs.map(function(d){ return { name: d, dir: true }; }).concat(files.map(function(e){ return { name: root + '/' + e.folder + '/' + e.file, blob: e.blob, size: e.size, crc: e.crc }; }));
+}
+/* fetch the stored PDFs (4 at a time), then build and save the ZIP(s). ui = { alive(), set(text, percent) }. Returns null when cancelled. */
+async function bdRun(f, ui){
+  ui.set('Finding the reports…', 0);
+  const items = bdPlan(await bdFetchRows(f)), done = [], skipped = [];
+  let next = 0, got = 0;
+  async function worker(){
+    while(ui.alive()){
+      const i = next++; if(i >= items.length) return;
+      const it = items[i]; let blob = null;
+      if(it.r.pdf_path){ blob = await fetchStoredPdf(it.r.pdf_path); if(!blob && ui.alive()) blob = await fetchStoredPdf(it.r.pdf_path); }
+      if(blob && blob.size){ done.push({ i: i, folder: it.folder, file: it.file, blob: blob, size: blob.size, crc: crc32(new Uint8Array(await blob.arrayBuffer())) }); }
+      else { skipped.push({ it: it, why: it.r.pdf_path ? 'the PDF could not be downloaded' : 'no PDF was saved for this report' }); }
+      got++; ui.set('Downloading the PDFs: ' + got + ' of ' + items.length, Math.round(got / items.length * 90));
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  if(!ui.alive()) return null;
+  done.sort(function(a, b){ return a.i - b.i; });
+  const root = bdRoot(f), groups = []; let cur = null, size = 0;
+  done.forEach(function(e){ if(!cur || (cur.length && size + e.size > BD_PART_BYTES)){ cur = []; groups.push(cur); size = 0; } cur.push(e); size += e.size; });
+  for(let p = 0; p < groups.length; p++){
+    const tag = groups.length > 1 ? ' - part ' + (p + 1) + ' of ' + groups.length : '';
+    ui.set('Building the ZIP' + tag + '…', 92 + Math.round((p + 1) / groups.length * 8));
+    downloadBlob(bdZipBlob(bdEntries(root, groups[p])), root + tag + '.zip');
+    if(p < groups.length - 1) await new Promise(function(r){ setTimeout(r, 900); });
+  }
+  return { saved: done.length, zips: groups.length, skipped: skipped, total: items.length };
+}
+function bdOpen(h){   // h = the Job Reports list filters, used as the starting choices
+  h = h || {};
+  const now = new Date(), prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const f = { type: BD_CLIENTS[h.type] ? h.type : 'seven11', dateBy: h.dateBy === 'submitted' ? 'submitted' : 'service',
+    year: h.year || String(prev.getFullYear()), month: h.year ? (h.month || '') : String(prev.getMonth() + 1), day: h.day || '',
+    statuses: h.status ? [h.status] : ['manual', 'sent'] };
+  let first = null;
+  const opt = function(list, cur){ return list.map(function(o){ return '<option value="' + escapeHTML(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + escapeHTML(o[1]) + '</option>'; }).join(''); };
+  const years = function(cur){
+    const l = [], top = now.getFullYear(), low = Math.min(first || top - 3, top, parseInt(cur, 10) || top);
+    for(let y = top; y >= low; y--) l.push([String(y), String(y)]);
+    return opt(l, cur);
+  };
+  const body = openModal(
+    '<div class="field"><label for="bdType">Client</label><select class="input" id="bdType">' + opt(Object.keys(BD_CLIENTS).map(function(k){ return [k, HIST_TYPE_LABEL[k]]; }), f.type) + '</select></div>' +
+    '<div class="row-2"><div class="field"><label for="bdBy">Date based on</label><select class="input" id="bdBy">' + opt([['service', 'Service date'], ['submitted', 'Date submitted']], f.dateBy) + '</select></div>' +
+    '<div class="field"><label for="bdYear">Year</label><select class="input" id="bdYear">' + years(f.year) + '</select></div></div>' +
+    '<div class="row-2"><div class="field"><label for="bdMonth">Month</label><select class="input" id="bdMonth">' + opt([['', 'Whole year']].concat(HIST_MONTHS.map(function(m, i){ return [String(i + 1), m]; })), f.month) + '</select></div>' +
+    '<div class="field"><label for="bdDay">Exact day (optional)</label><input class="input" type="date" id="bdDay" value="' + escapeHTML(f.day) + '"></div></div>' +
+    '<p class="small-muted" style="margin:2px 0 6px;">Include reports that are:</p>' +
+    BD_STATUS.map(function(s){ const on = f.statuses.indexOf(s[0]) >= 0; return '<label class="check-row' + (on ? ' is-on' : '') + '"><input type="checkbox" data-bd-st="' + s[0] + '"' + (on ? ' checked' : '') + '><span>' + s[1] + '</span></label>'; }).join('') +
+    '<div class="helper-banner" style="margin:12px 0;">' + icon('info') + '<span id="bdInfo" role="status" aria-live="polite">Finding the reports…</span></div>' +
+    '<div id="bdBarWrap" style="display:none;height:8px;border-radius:99px;background:var(--border);overflow:hidden;margin:0 0 12px;"><div id="bdBar" style="height:100%;width:0;background:var(--brand);transition:width .2s;"></div></div>' +
+    '<div id="bdResult"></div>' +
+    '<div style="display:flex;gap:10px;"><button type="button" class="btn btn-secondary btn-lg" id="bdClose">Close</button><button type="button" class="btn btn-primary btn-lg btn-block" id="bdGo" disabled>' + icon('download') + ' Download ZIP</button></div>',
+    { title: 'Download all reports' });
+  const info = qs('#bdInfo', body), go = qs('#bdGo', body), closeBtn = qs('#bdClose', body), bar = qs('#bdBar', body), barWrap = qs('#bdBarWrap', body), res = qs('#bdResult', body);
+  let running = false, stop = false, seq = 0;
+  const read = function(){
+    f.type = qs('#bdType', body).value; f.dateBy = qs('#bdBy', body).value; f.year = qs('#bdYear', body).value; f.month = qs('#bdMonth', body).value; f.day = qs('#bdDay', body).value;
+    f.statuses = qsa('[data-bd-st]', body).filter(function(c){ return c.checked; }).map(function(c){ return c.getAttribute('data-bd-st'); });
+  };
+  const refresh = debounce(async function(){
+    if(running || !body.isConnected) return;
+    read(); go.disabled = true; res.innerHTML = ''; const my = ++seq;
+    if(!f.statuses.length){ info.textContent = 'Tick at least one status.'; return; }
+    info.textContent = 'Finding the reports…';
+    try{
+      const items = bdPlan(await bdFetchRows(f));
+      if(my !== seq || !body.isConnected) return;
+      const by = {}, noPdf = items.filter(function(it){ return !it.r.pdf_path; }).length;
+      items.forEach(function(it){ by[it.folder] = (by[it.folder] || 0) + 1; });
+      if(!items.length){ info.textContent = 'No reports match these choices (' + bdRoot(f) + ').'; return; }
+      info.innerHTML = '<strong>' + items.length + ' report' + (items.length === 1 ? '' : 's') + '</strong> → ' + escapeHTML(bdRoot(f)) + '<br>' +
+        BD_AREAS.concat(BD_EXTRA).filter(function(a){ return by[a] || BD_AREAS.indexOf(a) >= 0; }).map(function(a){ return escapeHTML(a) + ' ' + (by[a] || 0); }).join(' · ') +
+        (noPdf ? '<br>' + noPdf + ' without a saved PDF will be skipped.' : '');
+      go.disabled = items.length === noPdf;
+    }catch(err){ if(my === seq && body.isConnected) info.textContent = 'Could not load the reports: ' + ((err && err.message) || 'please try again.'); }
+  }, 350);
+  qs('#bdDay', body).addEventListener('change', function(){
+    const v = this.value;
+    if(v){ qs('#bdYear', body).innerHTML = years(v.slice(0, 4)); qs('#bdMonth', body).value = String(parseInt(v.slice(5, 7), 10)); }
+    refresh();
+  });
+  ['#bdYear', '#bdMonth'].forEach(function(s){ qs(s, body).addEventListener('change', function(){ qs('#bdDay', body).value = ''; refresh(); }); });
+  ['#bdType', '#bdBy'].forEach(function(s){ qs(s, body).addEventListener('change', refresh); });
+  qsa('[data-bd-st]', body).forEach(function(c){ c.addEventListener('change', function(){ c.parentNode.classList.toggle('is-on', c.checked); refresh(); }); });
+  closeBtn.addEventListener('click', function(){ stop = true; closeModal(); });
+  earliestReportYear().then(function(y){ first = y; const ys = qs('#bdYear', body); if(ys && y){ ys.innerHTML = years(ys.value); } });
+  go.addEventListener('click', async function(){
+    if(running) return;
+    read(); running = true; stop = false;
+    const lock = function(on){ qsa('select,input', body).forEach(function(x){ x.disabled = on; }); };
+    lock(true); go.disabled = true; barWrap.style.display = ''; bar.style.width = '0'; res.innerHTML = ''; closeBtn.textContent = 'Cancel';
+    try{
+      const out = await bdRun(f, { alive: function(){ return !stop && body.isConnected; }, set: function(t, p){ if(body.isConnected){ info.textContent = t; bar.style.width = p + '%'; } } });
+      if(!out){ toast('Download cancelled. Nothing was saved.'); return; }
+      bar.style.width = '100%';
+      info.innerHTML = out.saved ? '<strong>Done.</strong> ' + out.saved + ' PDF' + (out.saved === 1 ? '' : 's') + ' saved in ' + out.zips + ' ZIP file' + (out.zips === 1 ? '' : 's') + '.' : '<strong>No ZIP was made.</strong> None of the PDFs could be downloaded.';
+      if(out.skipped.length){
+        res.innerHTML = '<div class="helper-banner" style="margin:0 0 12px;">' + icon('alert') + '<span><strong>' + out.skipped.length + ' skipped</strong> (not in the ZIP):<br>' +
+          out.skipped.slice(0, 30).map(function(s){ return escapeHTML(s.it.base + ' — ' + (s.it.r.control_display || '') + ' — ' + s.why); }).join('<br>') + (out.skipped.length > 30 ? '<br>…' : '') + '</span></div>';
+      }
+    }catch(err){
+      console.error('Download all failed', err);
+      if(body.isConnected) info.textContent = 'The download stopped: ' + ((err && err.message) || 'something went wrong.') + ' Nothing was changed. Please try again.';
+    }finally{
+      running = false;
+      if(body.isConnected){ lock(false); closeBtn.textContent = 'Close'; go.disabled = false; }
+    }
+  });
+  refresh();
 }
 ;
 /* ============================================================
