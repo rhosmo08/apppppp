@@ -6,7 +6,7 @@
 <!-- APP VERSION: the update system reads this number. When a NEWER number is deployed, every device that is on an older number is forced to update.
      To release a new version, change ONLY this number (for example 1.0.0 to 2.0.0) and deploy. Keep it as digits and dots.
      The first number is also the label shown next to the company name in the app: 1.x.x shows V1, 2.x.x shows V2, 3.x.x shows V3 (automatic). -->
-<meta name="app-version" content="4.12.3">
+<meta name="app-version" content="4.12.5">
 <title>GEPESTCON CO — Job Reports</title>
 <meta name="theme-color" content="#F6F5F3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -914,6 +914,25 @@ legend{ padding:0; font-size:12.5px; font-weight:700; color: var(--ink-soft); ma
 .rb-title{ display:flex; align-items:center; justify-content:space-between; font-size:12.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color: var(--ink-faint); margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--line); }
 .rb-edit{ display:flex; align-items:center; gap:4px; background:none; border:none; color: var(--brand-dark); font-size:12px; font-weight:700; text-transform:none; letter-spacing:0; }
 .rb-edit svg{ width:13px; height:13px; }
+/* The report page: every section has its own Edit button at the side (shown only while the report is still waiting for approval) */
+:root .rd-editable .rb-title{ gap:12px; }
+:root .rd-editable .rb-edit{ flex:none; justify-content:center; min-width:76px; min-height:38px; margin:-5px 0; padding:0 14px; border:1.5px solid var(--control-border); border-radius:var(--radius-pill); background:var(--surface); color:var(--brand-dark); font-size:13.5px; cursor:pointer; }
+:root .rd-editable .rb-edit:hover{ border-color:var(--brand); }
+:root .rd-editable .rb-edit:focus-visible{ outline:2px solid var(--brand); outline-offset:2px; }
+:root .rd-editable .rb-edit svg{ width:15px; height:15px; }
+/* 4.12.5: an Edit button beside every line */
+.row-edit{ display:inline-flex; align-items:center; justify-content:center; gap:5px; flex:none; min-height:32px; padding:0 12px; border:1.5px solid var(--control-border); border-radius:var(--radius-pill); background:var(--surface); color:var(--brand-dark); font-size:13px; font-weight:700; letter-spacing:0; text-transform:none; line-height:1; cursor:pointer; white-space:nowrap; }
+.row-edit:hover{ border-color:var(--brand); }
+.row-edit:focus-visible{ outline:2px solid var(--brand); outline-offset:2px; }
+.row-edit svg{ width:14px; height:14px; }
+.row-edit.is-wide{ min-height:40px; padding:0 16px; margin-top:4px; align-self:flex-start; }
+:root .review-block .kv dd.has-edit{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.kv dd.has-edit .rv{ flex:1; min-width:0; }
+.pa-ro-label.has-edit{ display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.pa-ro-head .row-edit{ margin-left:auto; }
+.pa-ro-actions{ display:flex; flex-wrap:wrap; gap:8px; }
+.edit-focus{ animation: editFocusPulse 1.6s ease-out 1; border-radius:8px; }
+@keyframes editFocusPulse{ 0%{ box-shadow:0 0 0 4px var(--brand-tint-2); background:var(--brand-tint); } 100%{ box-shadow:0 0 0 0 transparent; background:transparent; } }
 .kv{ display:grid; grid-template-columns: 130px 1fr; gap:8px 12px; margin:0; }
 .kv dt{ font-size:12.5px; color: var(--ink-soft); font-weight:600; }
 .kv dd{ margin:0; font-size:13.5px; }
@@ -7982,7 +8001,23 @@ function emptyDraftBase(type){
 /* ============================================================
    WIZARD STEP 1 — CLIENT & SCHEDULE — ported unchanged
    ============================================================ */
-function buildStepClient(container){
+function seven11FixtureRowsHTML(d){
+  return SEVEN11_FIXTURE_ITEMS.map(function(item,i){
+    const fr = (d.service.fixtureItems && d.service.fixtureItems['f'+i]) || {};
+    return '<div class="row-2">'+
+      fieldMini(item + ' \u2014 qty', 'fix'+i+'_qty', fr.qty) +
+      fieldMini('Remarks', 'fix'+i+'_remarks', fr.remarks) +
+    '</div>';
+  }).join('');
+}
+function readSeven11Fixtures(container, d){
+  if(!qs('#fix0_qty', container)) return;   // not on screen: leave what is saved alone
+  d.service.fixtureItems = {};
+  SEVEN11_FIXTURE_ITEMS.forEach(function(item,i){
+    d.service.fixtureItems['f'+i] = { item: item, qty: qs('#fix'+i+'_qty', container).value.trim(), remarks: qs('#fix'+i+'_remarks', container).value.trim() };
+  });
+}
+function buildStepClient(container, only){
   const d = state.draft;
   const type = state.reportType;
   let html = '';
@@ -8011,16 +8046,10 @@ function buildStepClient(container){
       field('Name of store manager', 'f_storeManager', 'text', d.client.storeManager, {placeholder:'e.g. Juan Dela Cruz'}) +
     '</div>';
     html += field('Store address', 'f_address', 'text', d.client.address, {required:true, placeholder:'Complete store address'});
-    html += '<hr class="hairline">';
-    html += '<div class="group-block"><div class="group-title">Insect light trap (ILT) parts</div>'+
-      SEVEN11_FIXTURE_ITEMS.map(function(item,i){
-        const fr = (d.service.fixtureItems && d.service.fixtureItems['f'+i]) || {};
-        return '<div class="row-2">'+
-          fieldMini(item + ' \u2014 qty', 'fix'+i+'_qty', fr.qty) +
-          fieldMini('Remarks', 'fix'+i+'_remarks', fr.remarks) +
-        '</div>';
-      }).join('') +
-    '</div>';
+    if(!only){   // the one-section editor shows these under Service details instead, where the report page lists them
+      html += '<hr class="hairline">';
+      html += '<div class="group-block"><div class="group-title">Insect light trap (ILT) parts</div>' + seven11FixtureRowsHTML(d) + '</div>';
+    }
   } else if(type==='government'){
     html += field('Client / institution name', 'f_name', 'text', d.client.name, {required:true, placeholder:'e.g. Quezon City Hall'});
     html += field('Address', 'f_address', 'text', d.client.address, {required:true, placeholder:'Complete site address'});
@@ -8137,10 +8166,7 @@ function saveClientStep(){
     d.client.address = val('f_address');
     d.client.name = d.client.storeName;
     storeKeepCanonicalNumber(d);          // a linked store keeps its number exactly as it is saved
-    d.service.fixtureItems = {};
-    SEVEN11_FIXTURE_ITEMS.forEach(function(item,i){
-      d.service.fixtureItems['f'+i] = { item: item, qty: val('fix'+i+'_qty'), remarks: val('fix'+i+'_remarks') };
-    });
+    readSeven11Fixtures(container, d);
   } else if(type==='government'){
     d.client.name = val('f_name');
     d.client.address = val('f_address');
@@ -8295,7 +8321,7 @@ function readServicePrivate(container, d){
   readChemicals(container, d, false);
 }
 
-function serviceHTMLSeven11(d){
+function serviceHTMLSeven11(d, withFixtures){
   const svcList = d.service.servicesRenderedList || (d.service.servicesRendered ? d.service.servicesRendered.split(',').map(function(s){return s.trim();}).filter(Boolean) : []);
   const svcHasOthers = svcList.indexOf('Others')!==-1;
   let a = '<div class="field"><label>Services rendered (for this visit)</label><div class="chip-group" id="svcRenderedChips">'+
@@ -8312,7 +8338,9 @@ function serviceHTMLSeven11(d){
       fieldMini('Remarks','o'+i+'_remarks', rec.remarks) + fieldMini('Recommendation','o'+i+'_recommendation', rec.recommendation) +
     '</div>';
   }).join('');
-  return svcWrap('seven11', [['services','Services rendered',a], ['chemicals','Chemicals & weather',b], ['other','Other parameters of concern',c]]);
+  const secs = [['services','Services rendered',a], ['chemicals','Chemicals & weather',b], ['other','Other parameters of concern',c]];
+  if(withFixtures) secs.push(['fixtures','Insect light trap (ILT) parts', seven11FixtureRowsHTML(d)]);
+  return svcWrap('seven11', secs);
 }
 function wireServiceSeven11(container){
   wireChemicals(container);
@@ -8346,6 +8374,7 @@ function readServiceSeven11(container, d){
       recommendation: qs('#o'+i+'_recommendation', container).value.trim()
     };
   });
+  readSeven11Fixtures(container, d);
 }
 
 function serviceHTMLGovernment(d){
@@ -8469,13 +8498,20 @@ function readServiceMcdo(container, d){
   d.findings.byPest = readPestSeverityList(container, 'find', MCDO_FINDINGS_PESTS, false);
 }
 
-function buildStepService(container){
+function buildStepService(container, only){
   const d = state.draft; const type = state.reportType;
-  if(type==='seven11'){ container.innerHTML = serviceHTMLSeven11(d); wireServiceSeven11(container); }
+  const keepOpen = svcOpenState[type];
+  if(only) svcOpenState[type] = {};   // the one-section editor keeps its own open/closed state and opens every section
+  if(type==='seven11'){ container.innerHTML = serviceHTMLSeven11(d, only); wireServiceSeven11(container); }
   else if(type==='government'){ container.innerHTML = serviceHTMLGovernment(d); wireServiceGovernment(container); }
   else if(type==='mcdo'){ container.innerHTML = serviceHTMLMcdo(d); wireServiceMcdo(container); }
   else { container.innerHTML = serviceHTMLPrivate(d); wireServicePrivate(container); }
   wireServiceSections(container, type);
+  if(only){
+    const all = qs('[data-svc-all]', container);
+    if(all && all.textContent === 'Open all') all.click();
+    svcOpenState[type] = keepOpen;
+  }
 }
 function saveServiceStep(){
   const container = qs('#stepBody');
@@ -9147,17 +9183,18 @@ function reviewProblemsBlock(d, stepIdx){
   }
   return '<div class="review-block"><div class="rb-title">Potential problem areas' + editBtn + '</div>' + inner + '</div>';
 }
-function detailProblemsBlockHTML(d){
+function rbEditButton(stepIdx){ return (stepIdx === null || stepIdx === undefined || stepIdx < 0) ? '' : '<button type="button" class="rb-edit" data-step="' + stepIdx + '">' + icon('pencil') + ' Edit</button>'; }
+function detailProblemsBlockHTML(d, stepIdx){
   const list = problemsOf(d);
   const none = !!(d.concern && d.concern.noProblems);
   if(!list.length && !none) return '';        // a report made before this feature existed: nothing to show
-  return '<div class="review-block"><div class="rb-title">Potential problem areas</div><div id="detailProblemsWrap">' +
+  return '<div class="review-block"><div class="rb-title">Potential problem areas' + rbEditButton(stepIdx) + '</div><div id="detailProblemsWrap">' +
     (list.length ? '<p class="small-muted center" style="padding:10px 0;">Loading problem areas...</p>' : '<p class="small-muted">No problem areas were found during this visit.</p>') + '</div></div>';
 }
-function detailPhotosBlockHTML(d){
+function detailPhotosBlockHTML(d, stepIdx){
   const loose = photosOutsideProblems(d);
   if(!loose.length && (problemsOf(d).length || (d.concern && d.concern.noProblems))) return '';     // every photo is inside a problem-area card
-  return '<div class="review-block"><div class="rb-title">Photo evidence</div><div id="detailPhotosWrap"><p class="small-muted center" style="padding:10px 0;">Loading photos...</p></div></div>';
+  return '<div class="review-block"><div class="rb-title">Photo evidence' + rbEditButton(stepIdx) + '</div><div id="detailPhotosWrap"><p class="small-muted center" style="padding:10px 0;">Loading photos...</p></div></div>';
 }
 async function loadDetailMedia(d, wrap){
   const list = problemsOf(d);
@@ -9171,9 +9208,11 @@ async function loadDetailMedia(d, wrap){
         const byId = {};
         mine.forEach(function(ph, i){ if(urls[i]) (byId[ph.problemId] = byId[ph.problemId] || []).push({ id: ph.path, src: urls[i], full: urls[i] }); });
         pw.innerHTML = '<div class="pa-ro-list">' + list.map(function(p, i){ return problemReadonlyHTML(p, i, byId[p.id] || []); }).join('') + '</div>';
+        if(reportEditableNow(d)) decorateProblemEdits(pw, d);
       }catch(err){
         console.error('Problem area photos failed', err);
         pw.innerHTML = '<div class="pa-ro-list">' + list.map(function(p, i){ return problemReadonlyHTML(p, i, []); }).join('') + '</div><p class="small-muted">The photos could not be loaded right now.</p>';
+        if(reportEditableNow(d)) decorateProblemEdits(pw, d);
       }
     })());
   }
@@ -9628,7 +9667,53 @@ function saveCurrentStepIntoDraft(stepKey){
 /* ============================================================
    WIZARD SHELL + NAVIGATION — ported unchanged
    ============================================================ */
+/* ---- Editing ONE section of a saved report ----
+   The Edit button beside a section on the report page opens just that step of the form (startEditingReport marks the draft with editSection).
+   It shows Cancel and Save changes instead of Back / Continue. Saving goes through saveEditedReport, the same as the full edit, so the
+   photos, signatures and the PDF are rebuilt and the report stays waiting for approval. */
+function sectionEditActive(){
+  const d = state.draft;
+  return !!(d && d.editingReport && d.editSection && wizardSteps().indexOf(d.editSection) >= 0);
+}
+function renderSectionEdit(){
+  const wrap = document.createElement('div');
+  const d = state.draft, stepKey = d.editSection;
+  state.step = wizardSteps().indexOf(stepKey);
+  const meta = TYPE_META[state.reportType];
+  wrap.innerHTML =
+    '<div class="wizard-top"><button class="back-link" id="wizBack">' + icon('chevronLeft') + ' Cancel</button><span class="step-tag">' + meta.short + ' · EDITING</span></div>' +
+    '<div class="card"><div class="helper-banner">' + icon('pencil') + '<span>Editing <strong>report #' + escapeHTML(d.controlDisplay || '') + '</strong>, this section only. Change what you need, then press <strong>Save changes</strong>. The rest of the report stays as it is.</span></div>' +
+    '<h2 class="section-title">' + STEP_LABELS[stepKey] + '</h2>' +
+    '<p class="section-hint">' + stepHintText(stepKey, state.reportType) + '</p>' +
+    '<div id="stepBody"></div></div>';
+  qs('#wizBack', wrap).addEventListener('click', confirmCancelEditing);
+  const focusLabel = d.editFocus, focusPid = d.editFocusPid; d.editFocus = ''; d.editFocusPid = '';
+  if(focusLabel || focusPid) setTimeout(function(){ focusEditTarget(focusLabel, focusPid); }, 250);
+  const builders = { client: buildStepClient, service: buildStepService, problems: buildStepProblems, concern: buildStepConcern, signoff: buildStepSignoff };
+  builders[stepKey](qs('#stepBody', wrap), true);
+  if(stepKey === 'concern' && (d.concern.finding || d.concern.recommendation)){   // text saved by an older version, shown on the report page, so it can be corrected here
+    const legacy = document.createElement('div');
+    legacy.id = 'legacyConcern';
+    legacy.innerHTML = textareaField('Concern / finding', 'f_legacyFinding', d.concern.finding, {rows:3}) + textareaField('Recommendation', 'f_legacyRecommendation', d.concern.recommendation, {rows:3});
+    qs('#stepBody', wrap).insertBefore(legacy, qs('#stepBody', wrap).firstChild);
+  }
+  setFooterBar('<button class="btn btn-secondary btn-lg" id="cancelEditBtn">Cancel</button><button class="btn btn-primary btn-lg btn-block" id="saveEditBtn">' + icon('checkSeal') + ' Save changes</button>');
+  qs('#saveEditBtn').addEventListener('click', saveSectionEdit);
+  qs('#cancelEditBtn').addEventListener('click', confirmCancelEditing);
+  return wrap;
+}
+async function saveSectionEdit(){
+  if(sigpdfBusy){ toast('Still reading the PDF. One moment.', 'error'); return; }
+  if(areaPhotoBusy){ toast('Still adding photos — one moment.', 'error'); return; }
+  const d = state.draft; if(!d) return;
+  const result = d.editSection ? saveCurrentStepIntoDraft(d.editSection) : null;
+  if(d.editSection === 'concern' && qs('#f_legacyFinding')){ d.concern.finding = qs('#f_legacyFinding').value.trim(); d.concern.recommendation = qs('#f_legacyRecommendation').value.trim(); }
+  if(result && result.valid === false){ if(result.message) toast(result.message, 'error'); return; }
+  persistDraft();
+  await saveEditedReport();
+}
 function renderWizard(){
+  if(sectionEditActive()) return renderSectionEdit();
   const wrap = document.createElement('div');
   const steps = wizardSteps();
   if(state.step < 0 || state.step >= steps.length) state.step = 0; // safety net: never render a step that does not exist for this account type
@@ -10009,7 +10094,7 @@ function reviewPhotosBlock(d, stepIdx){
   const editBtn = (stepIdx===null || stepIdx===undefined) ? '' : '<button class="rb-edit" data-step="'+stepIdx+'">'+icon('pencil')+' Edit</button>';
   return '<div class="review-block"><div class="rb-title">Photo evidence'+editBtn+'</div>'+inner+'</div>';
 }
-function reviewSignoffBlock(d, stepIdx){
+function reviewSignoffBlock(d, stepIdx, alwaysRemarks){
   const so = d.signOff || {};
   // a saved report keeps its signature / stamp as a file path instead of the picture itself
   const rows = [
@@ -10022,7 +10107,7 @@ function reviewSignoffBlock(d, stepIdx){
     ['Client stamp', (so.clientStamp || so.clientStampPath) ? 'Yes' : 'No'],
     ['Client satisfaction', so.satisfaction ? satisfactionLabel(so.satisfaction) : '']
   ];
-  if(so.clientRemarks) rows.push(['Client remarks', so.clientRemarks]);
+  if(so.clientRemarks || alwaysRemarks) rows.push(['Client remarks', so.clientRemarks]);
   return reviewBlock('Sign-off & feedback', stepIdx===undefined?wizardStepIndex('signoff'):stepIdx, rows);
 }
 function renderReview(){
@@ -10929,21 +11014,36 @@ async function loadReportForEditing(row, onProgress, opts){
   if(!(opts && opts.forPdf)) d.photos.forEach(function(rec){ photoDbPut(rec); });   // so the edit survives the app going to the background, like any draft (a PDF rebuild does not touch the draft store)
   return d;
 }
-async function startEditingReport(rowId){
-  const body = openModal('<p id="editLoadMsg" class="small-muted" style="padding:10px 0;">Opening the report for editing\u2026</p>', { title: 'Edit report' });
+let editOpening = false;   // a second tap while the report is still opening does nothing
+/* opts.step (a form step number) opens ONLY that section of the form; without it the whole report opens on the review screen, as before. */
+async function startEditingReport(rowId, opts){
+  if(editOpening) return;
+  editOpening = true;
+  const body = openModal('<p id="editLoadMsg" class="small-muted" style="padding:10px 0;">Opening the report for editing…</p>', { title: 'Edit report' });
   const msg = qs('#editLoadMsg', body);
   try{
     const row = await getReportById(rowId);
     if(!row) throw new Error('This report no longer exists.');
     if((row.email_status || 'draft') !== 'draft') throw new Error('This report was already approved, so it can no longer be edited.');
-    const d = await loadReportForEditing(row, function(n, total){ if(msg) msg.textContent = 'Loading photos ' + n + ' of ' + total + '\u2026'; });
+    const d = await loadReportForEditing(row, function(n, total){ if(msg) msg.textContent = 'Loading photos ' + n + ' of ' + total + '…'; });
     closeModal();
     state.reportType = row.type; state.draft = d; state.step = 0;
-    persistDraft();
-    navigate('review');
+    const only = (opts && typeof opts.step === 'number') ? wizardSteps(row.type)[opts.step] : '';
+    if(only){
+      d.editFocus = (opts && opts.focus) || ''; d.editFocusPid = (opts && opts.pid) || '';
+      if(d.editFocusPid){ problemUI.openId = d.editFocusPid; problemUI.flash = true; }
+      d.editSection = only; state.step = opts.step;   // kept with the draft, so a resumed edit opens on the same single section
+      persistDraft();
+      navigate('wizard');
+    } else {
+      persistDraft();
+      navigate('review');
+    }
   } catch(err){
     closeModal();
     toast((err && err.message) || 'Could not open the report for editing.', 'error');
+  } finally {
+    editOpening = false;
   }
 }
 function confirmCancelEditing(){
@@ -11527,6 +11627,198 @@ function renderReportDetail(){
   loadAndRenderDetail(wrap, state.viewingReportId);
   return wrap;
 }
+/* ============================================================
+   QUICK EDIT (4.12.5): an Edit button beside every line of a saved report.
+   A plain line (a remark, an address, an email, the date...) opens a small box with just that line. Anything bigger (a list of chips, the
+   chemicals, the signatures, the photos) opens that part of the form already scrolled to it. Both save through saveEditedReport, the same
+   path as the full edit, so the photos, signatures and PDF are rebuilt and the report stays waiting for approval.
+   ============================================================ */
+function reportEditableNow(d){ return !!(d && can('reports.edit') && d.emailStatus !== 'manual' && d.emailStatus !== 'sent'); }
+const QE_SATISFACTION = [['very_happy', 'Very Happy'], ['happy', 'Happy'], ['not_happy', 'Not So Happy']];
+function qeField(label, get, set, o){
+  o = o || {};
+  const opts = (o.options || []).map(function(x){ return Array.isArray(x) ? x : [x, x]; });
+  return { label: label, kind: o.kind || 'text', get: get, set: set, required: !!o.required, email: !!o.email, options: opts, max: o.max || 0 };
+}
+function quickSpecFor(d, section, label){
+  const t = d.type, F = qeField;
+  const one = function(f){ return { title: label, fields: [f] }; };
+  if(section === 'client'){
+    if(label === 'Store manager' && t === 'seven11') return one(F('Name of store manager', function(x){ return x.client.storeManager; }, function(x, v){ x.client.storeManager = v; }));
+    if(label === 'Name' && t !== 'seven11' && t !== 'mcdo') return one(F('Name', function(x){ return x.client.name; }, function(x, v){ x.client.name = v; }, { required: true }));
+    if(label === 'Contact person') return one(F('Contact person', function(x){ return x.client.contactPerson; }, function(x, v){ x.client.contactPerson = v; }));
+    if(label === 'Phone') return one(F('Phone', function(x){ return x.client.phone; }, function(x, v){ x.client.phone = v; }));
+    if(label === 'Nature of business') return one(F('Nature of business', function(x){ return x.client.natureOfBusiness; }, function(x, v){ x.client.natureOfBusiness = v; }));
+    if(label === 'Address') return one(F('Address', function(x){ return x.client.address; }, function(x, v){ x.client.address = v; }, { required: true }));
+    if(label === 'Client email') return one(F('Client email', function(x){ return x.client.email; }, function(x, v){ x.client.email = v; }, { required: true, email: true }));
+    if(label === 'CC email') return one(F('CC email', function(x){ return x.client.ccEmail; }, function(x, v){ x.client.ccEmail = v; }));
+    if(label === 'Service date') return one(F('Service date', function(x){ return x.schedule.serviceDate; }, function(x, v){ x.schedule.serviceDate = v; }, { kind: 'date', required: true }));
+    if(label === 'Actual date of service') return one(F('Actual date of service', function(x){ return x.schedule.actualDate; }, function(x, v){ x.schedule.actualDate = v; }, { kind: 'date' }));
+    if(label === 'Time') return { title: label, fields: [
+      F('Time started', function(x){ return String(x.schedule.timeStarted || '').slice(0, 5); }, function(x, v){ x.schedule.timeStarted = v; }, { kind: 'time' }),
+      F('Time finished', function(x){ return String(x.schedule.timeFinished || '').slice(0, 5); }, function(x, v){ x.schedule.timeFinished = v; }, { kind: 'time' }) ] };
+    return null;
+  }
+  if(section === 'service' && t === 'seven11'){
+    if(label === 'Weather condition') return one(F('Weather condition', function(x){ return x.service.weather; }, function(x, v){ x.service.weather = v; }, { kind: 'select', options: SEVEN11_WEATHER_OPTIONS }));
+    const oi = SEVEN11_OTHER_PARAMS.indexOf(label);
+    if(oi >= 0){
+      const rec = function(x){ x.service.otherParams = x.service.otherParams || {}; return x.service.otherParams['o' + oi] || (x.service.otherParams['o' + oi] = { item: label, remarks: '', recommendation: '' }); };
+      return { title: label, fields: [
+        F('Remarks', function(x){ return rec(x).remarks; }, function(x, v){ rec(x).remarks = v; }, { kind: 'textarea' }),
+        F('Recommendation', function(x){ return rec(x).recommendation; }, function(x, v){ rec(x).recommendation = v; }, { kind: 'textarea' }) ] };
+    }
+    const fi = SEVEN11_FIXTURE_ITEMS.indexOf(label);
+    if(fi >= 0){
+      const rec = function(x){ x.service.fixtureItems = x.service.fixtureItems || {}; return x.service.fixtureItems['f' + fi] || (x.service.fixtureItems['f' + fi] = { item: label, qty: '', remarks: '' }); };
+      return { title: label, fields: [
+        F('Quantity', function(x){ return rec(x).qty; }, function(x, v){ rec(x).qty = v; }),
+        F('Remarks', function(x){ return rec(x).remarks; }, function(x, v){ rec(x).remarks = v; }, { kind: 'textarea' }) ] };
+    }
+    return null;
+  }
+  if(section === 'concern'){
+    if(label === 'Concern / finding') return one(F('Concern / finding', function(x){ return x.concern.finding; }, function(x, v){ x.concern.finding = v; }, { kind: 'textarea' }));
+    if(label === 'Recommendation') return one(F('Recommendation', function(x){ return x.concern.recommendation; }, function(x, v){ x.concern.recommendation = v; }, { kind: 'textarea' }));
+    if(label === 'Category') return one(F('Category', function(x){ return x.concern.category; }, function(x, v){ x.concern.category = v; }, { kind: 'select', options: ['Civil', 'Housekeeping'] }));
+    if(label === 'Location / tower') return one(F('Location / tower', function(x){ return x.concern.location; }, function(x, v){ x.concern.location = v; }, { kind: 'select', options: LOCATIONS_5 }));
+    return null;
+  }
+  if(section === 'signoff'){
+    if(label === 'Client representative') return one(F('Client representative name', function(x){ return x.signOff.clientRepName; }, function(x, v){ x.signOff.clientRepName = v; }));
+    if(label === 'Client remarks') return one(F('Client remarks', function(x){ return x.signOff.clientRemarks; }, function(x, v){ x.signOff.clientRemarks = v; }, { kind: 'textarea' }));
+    if(label === 'Client satisfaction') return one(F('How happy is the client?', function(x){ return x.signOff.satisfaction; }, function(x, v){ x.signOff.satisfaction = v; }, { kind: 'select', options: QE_SATISFACTION }));
+    return null;
+  }
+  return null;
+}
+function quickSpecProblem(pid, which){
+  const find = function(x){ return ((x.concern && x.concern.problems) || []).find(function(p){ return p.id === pid; }) || {}; };
+  if(which === 'details') return { title: 'What we found', fields: [qeField('What we found', function(x){ return find(x).details; }, function(x, v){ const p = find(x); if(p.id) p.details = v; }, { kind: 'textarea', required: true, max: PROBLEM_DETAILS_MAX })] };
+  return { title: 'Recommended action', fields: [qeField('Recommended action', function(x){ return find(x).recommendation; }, function(x, v){ const p = find(x); if(p.id) p.recommendation = v; }, { kind: 'textarea', required: true, max: PROBLEM_RECO_MAX })] };
+}
+function quickEditOpen(d, spec){
+  const html = spec.fields.map(function(f, i){
+    const id = 'qe_' + i, v = String(f.get(d) || '');
+    let ctl;
+    if(f.kind === 'textarea') ctl = '<textarea class="input" id="' + id + '" rows="5"' + (f.max ? ' maxlength="' + f.max + '"' : '') + '>' + escapeHTML(v) + '</textarea>';
+    else if(f.kind === 'select') ctl = '<select class="input" id="' + id + '"><option value="">Select…</option>' + f.options.map(function(o){ return '<option value="' + escapeHTML(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + escapeHTML(o[1]) + '</option>'; }).join('') + '</select>';
+    else ctl = '<input class="input" id="' + id + '" type="' + (f.kind === 'date' || f.kind === 'time' ? f.kind : (f.email ? 'email' : 'text')) + '" value="' + escapeHTML(v) + '"' + (f.max ? ' maxlength="' + f.max + '"' : '') + '>';
+    return '<div class="field"><label for="' + id + '">' + escapeHTML(f.label) + '</label>' + ctl + '</div>';
+  }).join('') +
+    '<p id="qeMsg" class="small-muted" role="status" style="min-height:1.2em;margin:0 0 10px;"></p>' +
+    '<div style="display:flex;gap:10px;"><button type="button" class="btn btn-secondary btn-lg" id="qeCancel">Cancel</button><button type="button" class="btn btn-primary btn-lg btn-block" id="qeSave">' + icon('checkSeal') + ' Save</button></div>';
+  const body = openModal(html, { title: 'Edit — ' + spec.title });
+  const first = qs('#qe_0', body); if(first){ try{ first.focus(); }catch(e){} }
+  const msg = qs('#qeMsg', body), saveBtn = qs('#qeSave', body), cancelBtn = qs('#qeCancel', body);
+  cancelBtn.addEventListener('click', closeModal);
+  saveBtn.addEventListener('click', async function(){
+    const vals = spec.fields.map(function(f, i){ return qs('#qe_' + i, body).value.trim(); });
+    for(let i = 0; i < spec.fields.length; i++){
+      const f = spec.fields[i];
+      if(f.required && !vals[i]){ msg.style.color = 'var(--danger, #b3261e)'; msg.textContent = f.label + ' cannot be empty.'; qs('#qe_' + i, body).focus(); return; }
+      if(f.email && !validateEmail(vals[i])){ msg.style.color = 'var(--danger, #b3261e)'; msg.textContent = 'Enter a valid email address.'; qs('#qe_' + i, body).focus(); return; }
+    }
+    saveBtn.disabled = true; cancelBtn.disabled = true; msg.style.color = ''; msg.textContent = 'Saving… this takes a moment while the PDF is rebuilt.';
+    const prevDraft = state.draft, prevType = state.reportType, prevStep = state.step, keepClear = window.clearDraftStorage;
+    let opened = false;
+    try{
+      const row = await getReportById(d.id);
+      if(!row) throw new Error('This report no longer exists.');
+      if((row.email_status || 'draft') !== 'draft') throw new Error('This report was already approved, so it can no longer be edited.');
+      const dd = await loadReportForEditing(row, function(n, total){ msg.textContent = 'Loading photos ' + n + ' of ' + total + '…'; });
+      spec.fields.forEach(function(f, i){ f.set(dd, vals[i]); });
+      state.reportType = row.type; state.draft = dd; state.step = 0; opened = true;
+      window.clearDraftStorage = function(){};   // a half-written NEW report kept on this device is not thrown away by this quick save
+      msg.textContent = 'Saving… this takes a moment while the PDF is rebuilt.';
+      await saveEditedReport();
+      if(state.draft === dd && state.screen !== 'wizard') throw new Error('Could not save the change. Nothing was changed; please try again.');
+      closeModal();
+    } catch(err){
+      saveBtn.disabled = false; cancelBtn.disabled = false;
+      msg.style.color = 'var(--danger, #b3261e)'; msg.textContent = (err && err.message) || 'Could not save. Try again.';
+    } finally {
+      window.clearDraftStorage = keepClear;
+      if(opened && state.screen !== 'wizard'){ state.draft = prevDraft; state.reportType = prevType; state.step = prevStep; }
+    }
+  });
+}
+const EDIT_FOCUS_ALIAS = { 'client signed': 'client representative signature', 'client stamp': 'client representative signature', 'technician signed': 'technician representative signature', 'technician stamp': 'technician representative signature', 'technicians who worked': 'technician' };
+function focusEditTarget(label, pid){
+  let el = null;
+  if(pid) el = qs('.pa-card[data-pid="' + pid + '"]');
+  if(!el && label){
+    let want = String(label).toLowerCase();
+    want = EDIT_FOCUS_ALIAS[want] || want;
+    const nodes = qsa('#stepBody label, #stepBody .group-title, #stepBody .svc-title');
+    el = nodes.find(function(n){ return n.textContent.trim().toLowerCase().indexOf(want) === 0; }) || nodes.find(function(n){ return n.textContent.toLowerCase().indexOf(want) >= 0; }) || null;
+  }
+  if(!el) return;
+  try{ el.scrollIntoView({ block: 'center' }); }catch(e){}
+  el.classList.add('edit-focus'); setTimeout(function(){ el.classList.remove('edit-focus'); }, 1800);
+  if(!pid){ const inp = el.closest ? el.closest('.field, .group-block') : null; const c = inp && inp.querySelector('input:not([type=hidden]), textarea, select'); if(c){ try{ c.focus({ preventScroll: true }); }catch(e){} } }
+}
+function editButton(label){
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'row-edit'; b.innerHTML = icon('pencil') + ' Edit'; b.setAttribute('aria-label', 'Edit ' + label);
+  return b;
+}
+function decorateRowEdits(wrap, d){
+  const sections = { 'Client & schedule': 'client', 'Service details': 'service', 'Findings & remarks': 'concern', 'Sign-off & feedback': 'signoff' };
+  qsa('.review-block', wrap).forEach(function(block){
+    const tEl = qs('.rb-title', block);
+    const section = sections[((tEl && tEl.firstChild && tEl.firstChild.textContent) || '').trim()];
+    if(!section) return;
+    const stepIdx = wizardStepIndex(section, d.type);
+    qsa('dl.kv > dt', block).forEach(function(dt){
+      const dd = dt.nextElementSibling;
+      if(!dd || dd.tagName !== 'DD') return;
+      const label = dt.textContent.trim();
+      const spec = quickSpecFor(d, section, label);
+      if(!spec && stepIdx < 0) return;
+      const span = document.createElement('span'); span.className = 'rv';
+      while(dd.firstChild) span.appendChild(dd.firstChild);
+      dd.appendChild(span); dd.classList.add('has-edit');
+      const btn = editButton(label);
+      btn.addEventListener('click', function(){ if(spec) quickEditOpen(d, spec); else startEditingReport(d.id, { step: stepIdx, focus: label }); });
+      dd.appendChild(btn);
+    });
+  });
+  const pw = qs('#detailProblemsWrap', wrap);
+  if(pw && !problemsOf(d).length) addProblemsButton(pw, d);
+}
+function addProblemsButton(pw, d){
+  const stepIdx = wizardStepIndex('problems', d.type);
+  if(stepIdx < 0 || qs('.row-edit.is-wide', pw)) return;
+  const b = editButton('problem areas'); b.className = 'row-edit is-wide'; b.innerHTML = icon('plus') + ' Add or remove problem areas';
+  b.addEventListener('click', function(){ startEditingReport(d.id, { step: stepIdx }); });
+  pw.appendChild(b);
+}
+function decorateProblemEdits(pw, d){
+  const list = problemsOf(d), stepIdx = wizardStepIndex('problems', d.type);
+  if(stepIdx < 0) return;
+  qsa('.pa-ro', pw).forEach(function(card, i){
+    const p = list[i]; if(!p) return;
+    const open = function(){ startEditingReport(d.id, { step: stepIdx, pid: p.id }); };
+    const head = qs('.pa-ro-head', card);
+    if(head){ const b = editButton('problem area ' + (i + 1) + ' (where, type, priority)'); b.addEventListener('click', open); head.appendChild(b); }
+    [['.pa-ro-block .pa-ro-label', 'details', 'what we found'], ['.pa-ro-reco .pa-ro-label', 'recommendation', 'recommended action']].forEach(function(x){
+      const lab = qs(x[0], card); if(!lab) return;
+      lab.classList.add('has-edit');
+      const b = editButton(x[2] + ' of problem area ' + (i + 1));
+      b.addEventListener('click', function(){ quickEditOpen(d, quickSpecProblem(p.id, x[1])); });
+      lab.appendChild(b);
+    });
+    const body = qs('.pa-ro-body', card);
+    if(body){
+      const act = document.createElement('div'); act.className = 'pa-ro-actions';
+      const b = editButton('photos of problem area ' + (i + 1)); b.className = 'row-edit'; b.innerHTML = icon('camera') + ' Add or change photos';
+      b.addEventListener('click', open); act.appendChild(b); body.appendChild(act);
+    }
+  });
+  addProblemsButton(pw, d);
+}
+
 async function loadAndRenderDetail(wrap, id){
   const row = await getReportById(id);
   if(!row){
@@ -11536,9 +11828,14 @@ async function loadAndRenderDetail(wrap, id){
   }
   const d = rowToDraftShape(row);
 
+  /* An Edit button beside each section: only for someone who may edit reports, and only while the report is still waiting for approval
+     (an approved report is locked). Each button opens the form step that holds that section. */
+  const canEditHere = can('reports.edit') && d.emailStatus !== 'manual' && d.emailStatus !== 'sent';
+  const editAt = function(key){ if(!canEditHere) return null; const i = wizardStepIndex(key, d.type); return i < 0 ? null : i; };
+  const photosEditable = photosOutsideProblems(d).some(function(p){ return p && !p.areaKey && !p.area; });
   const rowArea = areaInfo(row.sign_off && row.sign_off.area);
   let html = '<div class="wizard-top"><button class="back-link" id="detailBack2">'+icon('chevronLeft')+' Job Reports</button><span class="step-tag">'+TYPE_META[d.type].short+(rowArea ? ' · '+escapeHTML(rowArea.label) : '')+'</span></div>';
-  html += '<div class="card" style="margin-bottom:16px;">';
+  html += '<div class="card' + (canEditHere ? ' rd-editable' : '') + '" style="margin-bottom:16px;">';
   html += '<div class="rd-head">';
   html += '<div><h2 class="section-title">'+escapeHTML(d.client.name||d.client.storeName||'Report')+'</h2><p class="small-muted">'+formatDateDisplay(d.schedule.serviceDate)+'</p></div>';
   html += '<span class="ticket"><span class="t-label">Control No.</span><span class="t-num">'+escapeHTML(d.controlDisplay)+'</span></span>';
@@ -11551,11 +11848,11 @@ async function loadAndRenderDetail(wrap, id){
     html += '<button class="helper-banner" id="viewLinkedAccountBtn" style="width:100%;text-align:left;border:none;cursor:pointer;">'+icon('briefcase')+'<span>Linked to an account \u2014 view its full history '+icon('chevronRight')+'</span></button>';
   }
   html += reviewBlock('Client & schedule', null, clientKV(d, d.type));
-  html += detailProblemsBlockHTML(d);
+  html += detailProblemsBlockHTML(d, null);
   html += reviewBlock('Service details', null, serviceKV(d, d.type));
-  html += detailPhotosBlockHTML(d);
+  html += detailPhotosBlockHTML(d, photosEditable ? editAt('problems') : null);   // loose photos are re-homed into problem cards by the Problem Areas form; old per-store-area photos have no form, so no button
   html += concernReviewBlock(d, d.type, null);
-  html += reviewSignoffBlock(d, null);
+  html += reviewSignoffBlock(d, null, canEditHere);   // when it can be edited, "Client remarks" is always there, so remarks can be added
   html += '</div>';
 
   const canApprove = canApproveReports(), canSend = can('reports.send_email');
@@ -11596,6 +11893,7 @@ async function loadAndRenderDetail(wrap, id){
   html += '</div>';
 
   wrap.innerHTML = html;
+  if(canEditHere) decorateRowEdits(wrap, d);
   loadDetailMedia(d, wrap);
   /* V4.4: start a new report for the same client */
   (function(){
@@ -11733,6 +12031,12 @@ async function loadAndRenderDetail(wrap, id){
   }
   const editBtn = qs('#detailEdit', wrap);
   if(editBtn){ editBtn.addEventListener('click', function(){ startEditingReport(d.id); }); }
+  /* the Edit button beside a section: opens only that part of the form */
+  qsa('.rb-edit', wrap).forEach(function(btn){
+    const head = btn.parentNode && btn.parentNode.firstChild ? String(btn.parentNode.firstChild.textContent || '').trim() : '';
+    if(head) btn.setAttribute('aria-label', 'Edit ' + head);
+    btn.addEventListener('click', function(){ startEditingReport(d.id, { step: parseInt(btn.dataset.step, 10) }); });
+  });
   const approveBtn = qs('#detailApprove', wrap);
   if(approveBtn){
     approveBtn.addEventListener('click', async function(){
@@ -18217,6 +18521,8 @@ function can(k){
 function canSeeReports(){ return can('reports.view_own') || can('reports.view_all'); }
 function canCreateType(type){ return can('reports.create_' + type); }
 function canCreateAnyReport(){ return can('reports.create_seven11') || can('reports.create_private') || can('reports.create_government') || can('reports.create_mcdo'); }
+/* Someone who may edit reports can open the edit screens of a saved report, even if their position has no "Create ... reports" permission. */
+function editingSavedReportAllowed(){ return !!(state.draft && state.draft.editingReport && can('reports.edit')); }
 /* Approving a report: needs the "Approve reports" permission, and is never available to the built-in Technician position, whatever is ticked in User Management. */
 function canApproveReports(){ return can('reports.approve') && accessPositionKey() !== 'technician'; }
 /* when this person may only see their own reports, every report query adds this */
@@ -18236,8 +18542,9 @@ function screenAllowed(screen){
   if(accessIsAdmin()) return true;
   switch(screen){
     case 'home': return can('dashboard.view') || canCreateAnyReport();
-    case 'wizard': return state.reportType ? canCreateType(state.reportType) : canCreateAnyReport();
-    case 'review': case 'success': case 'queued': return canCreateAnyReport();
+    case 'wizard': return editingSavedReportAllowed() || (state.reportType ? canCreateType(state.reportType) : canCreateAnyReport());
+    case 'review': return editingSavedReportAllowed() || canCreateAnyReport();
+    case 'success': case 'queued': return canCreateAnyReport();
     case 'history': case 'reportDetail': return canSeeReports();
     case 'clients': case 'clientDetail': return can('clients.view');
     case 'accounts': return can('accounts.view');
