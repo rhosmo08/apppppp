@@ -6,7 +6,7 @@
 <!-- APP VERSION: the update system reads this number. When a NEWER number is deployed, every device that is on an older number is forced to update.
      To release a new version, change ONLY this number (for example 1.0.0 to 2.0.0) and deploy. Keep it as digits and dots.
      The first number is also the label shown next to the company name in the app: 1.x.x shows V1, 2.x.x shows V2, 3.x.x shows V3 (automatic). -->
-<meta name="app-version" content="4.13.0">
+<meta name="app-version" content="4.14.0">
 <title>GEPESTCON CO — Job Reports</title>
 <meta name="theme-color" content="#F6F5F3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -1889,6 +1889,45 @@ svg.ic-seven11{ background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAM
 .pa-spot-input{ margin-top:10px; }
 /* McDonald's Areas treated: the typed "Others" box under each coverage group */
 .svc-grp-other{ padding:2px 12px 12px; }
+
+/* ---- V4.14 McDonald's: Areas treated (one folding block per area of the checklist), "Others" with one or more entries, Light / Medium / High ---- */
+.mc-grp{ border:1.5px solid var(--line); border-radius: var(--radius-md); background: var(--paper); margin-bottom:10px; }
+.mc-grp > summary{ list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 12px; cursor:pointer; min-height:48px; font-size:12.5px; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color: var(--brand-dark); }
+.mc-grp > summary::-webkit-details-marker{ display:none; }
+.mc-grp > summary::after{ content:'+'; font-size:18px; font-weight:700; line-height:1; margin-left:4px; }
+.mc-grp[open] > summary::after{ content:'\2212'; }
+.mc-grp-name{ flex:1 1 auto; min-width:0; }
+.mc-grp-count{ font-size:12px; font-weight:700; letter-spacing:0; text-transform:none; padding:2px 9px; border-radius:999px; background: var(--surface); border:1px solid var(--line); color: var(--ink-soft); white-space:nowrap; }
+.mc-grp-count.has{ background: var(--brand-pale); border-color: var(--brand); color: var(--brand-dark); }
+.mc-grp-body{ padding:0 12px 12px; }
+
+.mc-oth{ margin:12px 0 18px; padding:12px; border:1.5px dashed var(--line-strong); border-radius: var(--radius-md); background: var(--surface); }
+.mc-grp-body .mc-oth{ margin-bottom:0; }
+.mc-oth[hidden]{ display:none; }
+.mc-oth-title{ font-size:12.5px; font-weight:700; color: var(--ink-soft); margin-bottom:8px; }
+.mc-oth-list{ display:flex; flex-direction:column; gap:8px; }
+.mc-oth-row{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.mc-oth-row .input{ flex:1 1 0; min-width:0; }
+.mc-oth-del{ flex:0 0 auto; width:var(--tap); height:var(--tap); display:inline-flex; align-items:center; justify-content:center; border:1.5px solid var(--control-border); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink-soft); }
+.mc-oth-del svg{ width:18px; height:18px; }
+.mc-oth-del:hover{ color: var(--danger-text); border-color: var(--danger-text); }
+.mc-oth-row .gauge-picker{ flex:1 1 100%; margin-top:0; }
+.mc-link{ display:inline-flex; align-items:center; gap:6px; margin-top:8px; min-height:var(--tap); padding:6px 4px; background:none; border:none; color: var(--brand-dark); font-size:14px; font-weight:700; }
+.mc-link svg{ width:16px; height:16px; }
+.mc-link:hover{ text-decoration:underline; }
+.mc-lvls .gauge-btn{ min-height:var(--tap); font-size:13.5px; }
+
+.mc-lvls-panel{ margin:12px 0 18px; padding:12px; border:1.5px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.mc-lvls-panel[hidden]{ display:none; }
+.mc-lvls-list{ display:flex; flex-direction:column; }
+.mc-lvl-row{ padding:10px 0; border-top:1px solid var(--line); }
+.mc-lvl-row:first-child{ border-top:none; padding-top:2px; }
+.mc-lvl-name{ display:block; font-weight:700; font-size:14px; }
+.mc-lvl-row .gauge-picker{ margin-top:6px; }
+@media (min-width:600px){
+  .mc-lvl-row{ display:flex; align-items:center; justify-content:space-between; gap:14px; }
+  .mc-lvl-row .gauge-picker{ margin-top:0; width:270px; flex:0 0 270px; }
+}
 </style>
 <style id="gepestcon-v411">
 /* ==== V4.11: McDonald's / Private / Government logos, McDo Stores, Analytics dashboard ==== */
@@ -3098,13 +3137,14 @@ const TYPE_META = {
 
 const WIZARD_STEPS = ['client','problems','service','concern','signoff'];   // Private: Service Details comes after the Problem Areas; the "concern" step only holds the classification
 const WIZARD_STEPS_LEGACY = ['client','service','problems','concern','signoff'];   // the old five-step list, only to reopen drafts saved by an older version
-const STEP_LABELS = { client:'Client & Schedule', service:'Service Details', problems:'Problem Areas', concern:'Findings & Recommendation', signoff:'Sign-off & Feedback' };
+const STEP_LABELS = { client:'Client Details', service:'Service Details', problems:'Problem Areas', concern:'Findings & Recommendation', signoff:'Sign-off & Feedback' };
 
 /* Every report type has the same five steps. The third one, Problem Areas, holds the photos together with what was found and what is
    recommended (see POTENTIAL PROBLEM AREAS below). 7-Eleven also keeps its store-area photos inside Service Details (see PER-AREA PHOTO
    EVIDENCE below). Always use wizardSteps() / wizardStepIndex() instead of indexing WIZARD_STEPS directly. */
 const WIZARD_STEPS_SEVEN11 = ['client','problems','service','signoff'];   // 7-Eleven and Government have nothing left on the concern step, so it is skipped
-function wizardSteps(type){ return (type || state.reportType) === 'private' ? WIZARD_STEPS : WIZARD_STEPS_SEVEN11; }
+const WIZARD_STEPS_MCDO = ['client','service','signoff'];   // McDonald's has no Problem Areas step: the pests and how heavy they are are noted in Work done
+function wizardSteps(type){ const t = type || state.reportType; return t === 'private' ? WIZARD_STEPS : (t === 'mcdo' ? WIZARD_STEPS_MCDO : WIZARD_STEPS_SEVEN11); }
 function wizardStepIndex(key, type){ return wizardSteps(type).indexOf(key); }
 
 const LOCATIONS_5 = ['L1','L2','L4','L5','VRBU'];
@@ -3345,9 +3385,77 @@ function mcdoCompose(cov, spot){
   return cov.short + ' \u2014 ' + spot;
 }
 function mcdoAreaOf(p){ return mcdoCompose(mcdoCoverage(p && p.coverage), p && p.spot); }
-/* "General Pest Control, Others: Disinfection" */
+/* ---------- McDonald's: Areas treated, "Others" with one or more entries, how heavy each pest is ---------- */
+/* The paper "AREAS TREATED" checklist, without what a McDonald's restaurant does not have (Bedrooms, Meat Counter, Meat Cutting Blocks, Sofa). */
+const MCDO_AREA_GROUPS = [
+  { key:'office',       label:'Office',                items:['Table','Computer','Cabinets','Drawer'] },
+  { key:'counter',      label:'Counter Area',          items:['Cash Register','Telephone','Counter Table','Signage','Softdrinks Dispenser Machine'] },
+  { key:'dining',       label:'Dining Area',           items:['Tables','Chairs','Walls','Corner'] },
+  { key:'kitchen',      label:'Kitchen',               items:['Flooring','Walling','Corner','Ceiling','Sink','Cabinets','Tables','Equipment','Oven','Refrigerator Chiller','Freezer','Pallets','Comfort Room','Drainage'] },
+  { key:'dishwashing',  label:'Dishwashing Area',      items:['Sink','Cabinets','Corners','Walls'] },
+  { key:'storage',      label:'Storage Area',          items:['Freezer','Coolers','Refrigerators'] },
+  { key:'stockroom',    label:'Stock Room (Dry Area)', items:['Cabinets','Racks'] },
+  { key:'locker',       label:'Locker Room',           items:['Lockers','Corners','Walls','Bench'] },
+  { key:'comfort',      label:'Comfort Rooms',         items:['Side walls','Corners','Sink'] },
+  { key:'receiving',    label:'Receiving Area',        items:['Side walls','Corners'] },
+  { key:'hallways',     label:'Hallways / Stairways',  items:['Corners','Walls'] },
+  { key:'electrical',   label:'Electrical Outlets',    items:['Switches','Receptacles','Fuse Boxes','Convenience Outlets'] },
+  { key:'surroundings', label:'Surroundings',          items:['Drainage','Canals','Ornamental Plants'] },
+  { key:'other',        label:'Other Areas',           free:true, items:['Gas Room','Generator Room','Electrical Room','Garbage / Storage Area','Guard House'] }
+];
+const MCDO_LEVELS = ['Light','Medium','High'];
+
+/* The entries of an "Others" answer: a list of typed texts, no blanks, no repeats. A report saved earlier kept ONE text; that is understood too. */
+function mcdoOthEntries(v){
+  const out = [];
+  (Array.isArray(v) ? v : ((v == null || v === '') ? [] : [v])).forEach(function(x){
+    const t = String(x == null ? '' : x).replace(/\s+/g, ' ').trim();
+    if(t && out.indexOf(t) < 0) out.push(t);
+  });
+  return out;
+}
+/* the entries of one "Others" answer: the new list when it has entries, otherwise the old single text
+   (a draft or report saved before V4.14 only has the text; a new one always has both, the text being the entries joined with "; ") */
+function mcdoOthersOf(obj, arrKey, strKey){
+  const list = mcdoOthEntries(obj ? obj[arrKey] : null);
+  if(list.length) return list;
+  return mcdoOthEntries(obj ? obj[strKey] : '');
+}
+/* "General Pest Control, Others: Disinfection; Sanitizing"  (otherText: the typed entries, as a list or one text) */
 function mcdoJoin(list, otherKey, otherText){
-  return (Array.isArray(list) ? list : []).map(function(x){ return (x === otherKey && otherText) ? (otherKey + ': ' + otherText) : x; }).join(', ');
+  const others = mcdoOthEntries(otherText).join('; ');
+  return (Array.isArray(list) ? list : []).map(function(x){ return (x === otherKey && others) ? (otherKey + ': ' + others) : x; }).join(', ');
+}
+/* [{name, level}] for the pests noted: every ticked pest, and every typed "other pest" on a line of its own */
+function mcdoPestRows(sv){
+  const lv = (sv && sv.gpcPestLevels) || {}, out = [];
+  (Array.isArray(sv && sv.gpcPests) ? sv.gpcPests : []).forEach(function(p){
+    if(p === 'Other Pests'){
+      const others = mcdoOthersOf(sv, 'gpcPestOthers', 'gpcPestOther');
+      if(!others.length) out.push({ name:'Other Pests', level: lv['Other Pests'] || '' });
+      others.forEach(function(n){ out.push({ name:n, level: lv['Other: ' + n] || '' }); });
+    } else {
+      out.push({ name:p, level: lv[p] || '' });
+    }
+  });
+  return out;
+}
+/* "Roaches (Medium), Flies (Light), Ants (High)" */
+function mcdoPestsText(sv){
+  return mcdoPestRows(sv).map(function(r){ return r.name + (r.level ? ' (' + r.level + ')' : ''); }).join(', ');
+}
+/* [[area, "part, part, Others: a; b"], ...] from what was ticked in Areas treated, in the order of the checklist */
+function mcdoTreatedRows(sv){
+  const m = (sv && sv.mcdoAreasTreated) || {}, rows = [];
+  MCDO_AREA_GROUPS.forEach(function(g){
+    const rec = m[g.key];
+    if(!rec) return;
+    const parts = Array.isArray(rec.items) ? rec.items.slice() : [], others = mcdoOthEntries(rec.others);
+    if(others.length) parts.push(g.free ? others.join(', ') : 'Others: ' + others.join('; '));
+    if(rec.area) parts.unshift('Whole area');   // what was ticked is what is printed: "Whole area" stays even when parts are ticked too
+    if(parts.length) rows.push([g.label, parts.join(', ')]);
+  });
+  return rows;
 }
 /* [[coverage name, "areas, ..."], ...] for the coverage groups that have something ticked or typed */
 function mcdoCoverageRows(sv){
@@ -3359,9 +3467,11 @@ function mcdoCoverageRows(sv){
   });
   return rows;
 }
-/* "Areas treated" is never typed a second time: it is read from the problem areas already picked in the Problem Areas step
-   (a report saved earlier with the old ticked checklist keeps showing that checklist). Returns [[coverage name, "area, area"], ...] */
+/* "Areas treated" is ticked in Service Details (the paper checklist). A report saved earlier keeps showing what it has: the old ticked
+   coverage checklist, or the areas read from its problem areas. Returns [[area name, "part, part"], ...] */
 function mcdoAreasTreatedRows(d){
+  const fresh = mcdoTreatedRows(d && d.service);
+  if(fresh.length) return fresh;
   const legacy = mcdoCoverageRows(d && d.service);
   if(legacy.length) return legacy;
   const probs = (d && d.concern && Array.isArray(d.concern.problems)) ? d.concern.problems : [], by = {};
@@ -3375,6 +3485,205 @@ function mcdoAreasTreatedRows(d){
   MCDO_COVERAGE.forEach(function(cov){ if(by[cov.key]) rows.push([cov.label, by[cov.key].join(', ')]); });
   return rows;
 }
+/* ---------- McDonald's form pieces (used by Client Details, Service Details and the sign-off) ---------- */
+function mcdoChip(label, on, attrs){
+  return '<button type="button" class="chip' + (on ? ' is-on' : '') + '" data-val="' + escapeHTML(label) + '"' + (attrs || '') + '>' + icon('check') + '<span>' + escapeHTML(label) + '</span></button>';
+}
+/* Light / Medium / High buttons (same look as the gauge buttons) */
+function mcdoLevelPickerHTML(cur){
+  return '<div class="gauge-picker mc-lvls" role="group" aria-label="How heavy">' + MCDO_LEVELS.map(function(l, i){
+    return '<button type="button" class="gauge-btn' + (cur === l ? ' is-picked' : '') + '" data-lv="' + (i + 1) + '" data-level="' + l + '">' + l + '</button>';
+  }).join('') + '</div>';
+}
+function mcdoPickLevel(btn){
+  const wasOn = btn.classList.contains('is-picked');
+  qsa('.gauge-btn', btn.parentNode).forEach(function(x){ x.classList.remove('is-picked'); });
+  if(!wasOn) btn.classList.add('is-picked');
+}
+function mcdoLevelOf(scope){
+  const b = qs('.gauge-btn.is-picked', scope);
+  return b ? (b.dataset.level || '') : '';
+}
+/* One line of an "Others" box: the typed text, a remove button and (for pests) the Light / Medium / High buttons */
+function mcdoOthRowHTML(v, ph, level){
+  return '<div class="mc-oth-row">' +
+    '<input type="text" class="input" maxlength="80" autocomplete="off" aria-label="' + escapeHTML(ph || 'Others') + '" placeholder="' + escapeHTML(ph || 'Specify') + '" value="' + escapeHTML(v || '') + '">' +
+    '<button type="button" class="mc-oth-del" aria-label="Remove this entry" title="Remove">' + icon('x') + '</button>' +
+    (level === undefined ? '' : mcdoLevelPickerHTML(level)) +
+  '</div>';
+}
+/* The box that opens under an "Others" button: one line for each thing typed and "Add another" for more.
+   opts: show, placeholder, label, levels (an object name -> Light / Medium / High: puts the level buttons on every line) */
+function mcdoOthEditorHTML(id, entries, opts){
+  opts = opts || {};
+  const list = (entries && entries.length) ? entries : [''], withLv = !!opts.levels;
+  return '<div class="mc-oth" id="' + id + '"' + (opts.show ? '' : ' hidden') + (withLv ? ' data-lv="1"' : '') + ' data-ph="' + escapeHTML(opts.placeholder || 'Specify') + '">' +
+    '<div class="mc-oth-title">' + escapeHTML(opts.label || 'Others — add one or more') + '</div>' +
+    '<div class="mc-oth-list">' + list.map(function(v){ return mcdoOthRowHTML(v, opts.placeholder, withLv ? ((opts.levels || {})[v] || '') : undefined); }).join('') + '</div>' +
+    '<button type="button" class="mc-link" data-add>' + icon('plus') + '<span>Add another</span></button>' +
+  '</div>';
+}
+function mcdoWireOth(container, id){
+  const box = qs('#' + id, container);
+  if(!box) return;
+  const list = qs('.mc-oth-list', box), ph = box.dataset.ph || 'Specify', withLv = box.dataset.lv === '1';
+  function addRow(){
+    const tmp = document.createElement('div');
+    tmp.innerHTML = mcdoOthRowHTML('', ph, withLv ? '' : undefined);
+    const row = tmp.firstChild;
+    list.appendChild(row);
+    const inp = qs('input', row);
+    if(inp) inp.focus();
+  }
+  box.addEventListener('click', function(e){
+    const t = e.target;
+    if(!t || !t.closest) return;
+    const del = t.closest('.mc-oth-del');
+    if(del && box.contains(del)){
+      const row = del.closest('.mc-oth-row');
+      if(qsa('.mc-oth-row', box).length > 1){ row.remove(); }
+      else {
+        const inp = qs('input', row);
+        if(inp){ inp.value = ''; inp.focus(); }
+        qsa('.gauge-btn.is-picked', row).forEach(function(b){ b.classList.remove('is-picked'); });
+      }
+      box.dispatchEvent(new Event('input', { bubbles:true }));
+      return;
+    }
+    if(t.closest('[data-add]')){ addRow(); return; }
+    const lv = t.closest('.gauge-btn');
+    if(lv && box.contains(lv)) mcdoPickLevel(lv);
+  });
+  box.addEventListener('keydown', function(e){
+    if(e.key === 'Enter' && e.target && e.target.tagName === 'INPUT'){
+      e.preventDefault();
+      if(e.target.value.trim()) addRow();
+    }
+  });
+}
+function mcdoOthToggle(container, id, on){
+  const box = qs('#' + id, container);
+  if(!box) return;
+  box.hidden = !on;
+  if(on){ const first = qs('input', box); if(first && !first.value) first.focus(); }
+}
+/* what was typed in one "Others" box: ['Ants', ...]  (with withLevels: [{name:'Ants', level:'High'}, ...]) */
+function mcdoReadOthers(container, id, withLevels){
+  const box = qs('#' + id, container), out = [], seen = {};
+  if(!box) return out;
+  qsa('.mc-oth-row', box).forEach(function(row){
+    const inp = qs('input', row), t = String(inp ? inp.value : '').replace(/\s+/g, ' ').trim();
+    if(!t || seen[t.toLowerCase()]) return;
+    seen[t.toLowerCase()] = 1;
+    out.push(withLevels ? { name:t, level: mcdoLevelOf(row) } : t);
+  });
+  return out;
+}
+
+/* ----- Areas treated: one folding block for each area of the checklist ----- */
+function mcdoAreasHTML(sv){
+  const m = (sv && sv.mcdoAreasTreated) || {};
+  // a draft or report saved before V4.14 has the old list of coverage areas: it keeps showing on the report until areas are ticked here
+  const oldRows = mcdoTreatedRows(sv).length ? [] : mcdoCoverageRows(sv);
+  const oldNote = oldRows.length ? '<p class="small-muted" style="margin:0 0 10px;"><strong>Saved earlier with the old list:</strong> ' + oldRows.map(function(r){ return escapeHTML(r[0] + ' \u2014 ' + r[1]); }).join('; ') + '. Tick the areas below to replace it.</p>' : '';
+  return oldNote + '<p class="small-muted" style="margin:0 0 10px;">Open an area and tap what was treated there. Use Others for anything that is not on the list.</p>' +
+    MCDO_AREA_GROUPS.map(function(g){
+      const rec = m[g.key] || {}, items = Array.isArray(rec.items) ? rec.items : [], others = mcdoOthEntries(rec.others);
+      const n = (rec.area ? 1 : 0) + items.length + others.length;
+      return '<details class="mc-grp" data-grp="' + g.key + '"' + (n ? ' open' : '') + '>' +
+        '<summary><span class="mc-grp-name">' + escapeHTML(g.label) + '</span><span class="mc-grp-count' + (n ? ' has' : '') + '" data-mc-count>' + (n ? n + ' selected' : 'None') + '</span></summary>' +
+        '<div class="mc-grp-body"><div class="chip-group">' +
+          (g.free ? '' : mcdoChip('Whole area', !!rec.area, ' data-area="1"')) +
+          g.items.map(function(it){ return mcdoChip(it, items.indexOf(it) >= 0); }).join('') +
+          mcdoChip('Others', others.length > 0, ' data-oth="1"') +
+        '</div>' +
+        mcdoOthEditorHTML('mcArea_' + g.key, others, { show: others.length > 0, placeholder: g.free ? 'Name the area' : 'Name the part or place', label: g.free ? 'Other areas — add one or more' : 'Others in ' + g.label + ' — add one or more' }) +
+        '</div></details>';
+    }).join('');
+}
+function mcdoAreaCount(grp){
+  let n = qsa('.chip.is-on:not([data-oth])', grp).length;
+  const box = qs('.mc-oth', grp), othOn = !!qs('.chip[data-oth].is-on', grp);
+  if(box && othOn) n += qsa('.mc-oth-row input', box).filter(function(i){ return i.value.trim(); }).length;
+  const el = qs('[data-mc-count]', grp);
+  if(el){ el.textContent = n ? (n + ' selected') : 'None'; el.classList.toggle('has', n > 0); }
+}
+function mcdoWireAreas(container){
+  qsa('details.mc-grp', container).forEach(function(grp){
+    const box = qs('.mc-oth', grp);
+    qsa('.chip', grp).forEach(function(c){
+      c.addEventListener('click', function(){
+        c.classList.toggle('is-on');
+        if(c.hasAttribute('data-oth') && box) mcdoOthToggle(grp, box.id, c.classList.contains('is-on'));
+        mcdoAreaCount(grp);
+      });
+    });
+    if(box){ mcdoWireOth(grp, box.id); box.addEventListener('input', function(){ mcdoAreaCount(grp); }); }
+  });
+}
+function mcdoReadAreas(container){
+  const out = {};
+  qsa('details.mc-grp', container).forEach(function(grp){
+    const box = qs('.mc-oth', grp);
+    const rec = {
+      area: !!qs('.chip[data-area].is-on', grp),
+      items: qsa('.chip.is-on:not([data-oth]):not([data-area])', grp).map(function(c){ return c.dataset.val; }),
+      others: (box && qs('.chip[data-oth].is-on', grp)) ? mcdoReadOthers(grp, box.id) : []
+    };
+    if(rec.area || rec.items.length || rec.others.length) out[grp.dataset.grp] = rec;
+  });
+  return out;
+}
+
+/* ----- Pests noted: a Light / Medium / High line for every ticked pest ----- */
+function mcdoPestLevelRowsHTML(picked, levels){
+  return picked.filter(function(p){ return p !== 'Other Pests'; }).map(function(p){
+    return '<div class="mc-lvl-row" data-pest="' + escapeHTML(p) + '"><span class="mc-lvl-name">' + escapeHTML(p) + '</span>' + mcdoLevelPickerHTML((levels || {})[p] || '') + '</div>';
+  }).join('');
+}
+function mcdoPestLevelsPanelHTML(picked, levels){
+  const rows = mcdoPestLevelRowsHTML(picked, levels);
+  return '<div class="mc-lvls-panel" id="mcGpcLevels"' + (rows ? '' : ' hidden') + '><div class="mc-oth-title">How heavy is each pest?</div><div class="mc-lvls-list">' + rows + '</div></div>';
+}
+function mcdoSyncPestLevels(container){
+  const panel = qs('#mcGpcLevels', container);
+  if(!panel) return;
+  const keep = {};
+  qsa('.mc-lvl-row', panel).forEach(function(r){ keep[r.dataset.pest] = mcdoLevelOf(r); });
+  const picked = qsa('#mcGpc .chip.is-on', container).map(function(c){ return c.dataset.val; });
+  const rows = mcdoPestLevelRowsHTML(picked, keep);
+  qs('.mc-lvls-list', panel).innerHTML = rows;
+  panel.hidden = !rows;
+}
+function mcdoReadPestLevels(container){
+  const out = {};
+  qsa('#mcGpcLevels .mc-lvl-row', container).forEach(function(r){ const l = mcdoLevelOf(r); if(l) out[r.dataset.pest] = l; });
+  if(qs('#mcGpc .chip[data-val="Other Pests"].is-on', container)){
+    mcdoReadOthers(container, 'mcGpcOther', true).forEach(function(o){ if(o.level) out['Other: ' + o.name] = o.level; });
+  }
+  return out;
+}
+
+/* ----- Service date and time: the last thing before the technician signs (Sign-off step, every report type) ----- */
+function scheduleFieldsHTML(d){
+  const s = (d && d.schedule) || {};
+  return '<div class="group-block mc-sched"><div class="group-title">Service date &amp; time</div>' +
+    '<div class="row-2">' + field('Service date', 'f_serviceDate', 'date', s.serviceDate, {required:true}) + field('Actual date of service', 'f_actualDate', 'date', s.actualDate, {}) + '</div>' +
+    '<div class="row-2">' + field('Time started', 'f_timeStarted', 'time', s.timeStarted, {}) + field('Time finished', 'f_timeFinished', 'time', s.timeFinished, {}) + '</div>' +
+  '</div>';
+}
+function readScheduleFields(container, d){
+  if(!d) return;
+  const sd = qs('#f_serviceDate', container);
+  if(!sd) return;   // the boxes are not on screen: what is saved stays as it is
+  const v = function(id){ const el = qs('#' + id, container); return el ? String(el.value || '').trim() : ''; };
+  d.schedule = d.schedule || {};
+  d.schedule.serviceDate = v('f_serviceDate') || todayISO();
+  d.schedule.actualDate = v('f_actualDate');
+  d.schedule.timeStarted = v('f_timeStarted');
+  d.schedule.timeFinished = v('f_timeFinished');
+}
+
 /* The database only accepts the "mcdo" type after the one-time setup (see MCDO_SQL). Turns the database's refusal into a clear message. */
 function mcdoDbError(err, type){
   if(type !== 'mcdo' || !err) return err;
@@ -5910,29 +6219,29 @@ function pdfServiceGovernment(doc, d, y){
   y = gridTable(doc, y, ['Pest','Severity (Light / Medium / High)'], findRows, {1:{cellWidth:190}}, { severityCol:1 });
   return y;
 }
-/* McDonald's: nature of work, pests and treatment, the areas treated (read from the problem areas), entry points / customer responsibilities, chemicals and findings. */
+/* McDonald's, in the order of the form: the areas treated, the work done (nature of work, every pest noted with how heavy it is, action taken),
+   entry points / customer responsibilities, chemicals and materials. */
 function pdfServiceMcdo(doc, d, y){
   const sv = d.service || {}, cl = pdfClean;
-  y = kvTable(doc, y, [
-    ['Nature of work', cl(mcdoJoin(sv.natureOfWork, 'Others', sv.natureOfWorkOther))],
-    ['Pests noted', cl(mcdoJoin(sv.gpcPests, 'Other Pests', sv.gpcPestOther))],
-    ['Action taken / treatment done', cl(mcdoJoin(sv.actionTaken, 'Others', sv.actionOther))]
-  ]);
   const cov = mcdoAreasTreatedRows(d);
-  if(cov.length){
-    y = sectionHeading(doc, 'Areas Treated \u2014 Service Coverage', y);
-    y = gridTable(doc, y, ['Service coverage', 'Areas treated'], cov.map(function(r){ return [cl(r[0]), cl(r[1])]; }), {0:{cellWidth:170}});
-  }
-  const rows = [];
+  if(cov.length) y = gridTable(doc, y, ['Areas treated', 'What was treated'], cov.map(function(r){ return [cl(r[0]), cl(r[1])]; }), {0:{cellWidth:170}});
+  const pests = mcdoPestRows(sv), work = [['Nature of work', cl(mcdoJoin(sv.natureOfWork, 'Others', sv.natureOfWorkOther))]];
+  if(!pests.length) work.push(['Pests noted', '']);
+  y = kvTable(doc, y, work);
+  if(pests.length) y = gridTable(doc, y, ['Pests noted', 'Degree (Light / Medium / High)'], pests.map(function(r){ return [cl(r.name), r.level]; }), {1:{cellWidth:190}}, { severityCol:1 });
+  const rows = [['Action taken / treatment done', cl(mcdoJoin(sv.actionTaken, 'Others', sv.actionOther))]];
   if(sv.rodentEntryPoint) rows.push(['Rodent entry point', cl(sv.rodentEntryPoint)]);         // only in reports saved before V4.11
   rows.push(['Sealing needed', cl(sv.sealing)], ['Barriers needed', cl(sv.barriers)], ['Sanitation needs improvement', cl(sv.sanitationNeeds)], ['Repair & maintenance', cl(sv.repairMaintenance)], ['Renovation', cl(sv.renovation)]);
   y = kvTable(doc, y, rows.concat(chemKvRows(d, 'government')).concat(matKvRows(d)));
-  y = sectionHeading(doc, 'Findings \u2014 Degree of Infestation', y);
+  // a report saved before V4.14 has a separate list of findings and still prints it; a new report notes how heavy each pest is in Pests noted
   const findRows = MCDO_FINDINGS_PESTS.map(function(p, i){
     const r = (d.findings && d.findings.byPest && d.findings.byPest['p' + i]) || {};
     return [p, r.severity || ''];
   });
-  y = gridTable(doc, y, ['Pest', 'Severity (Light / Medium / High)'], findRows, {1:{cellWidth:190}}, { severityCol:1 });
+  if(findRows.some(function(r){ return r[1]; })){
+    y = sectionHeading(doc, 'Findings \u2014 Degree of Infestation', y);
+    y = gridTable(doc, y, ['Pest', 'Severity (Light / Medium / High)'], findRows, {1:{cellWidth:190}}, { severityCol:1 });
+  }
   const extra = [];
   if(sv.findingAreas) extra.push(['Specify areas', cl(sv.findingAreas)]);                    // only in reports saved before V4.11
   if(sv.recommendations) extra.push(['Recommendation/s', cl(sv.recommendations), 'callout']); // only in reports saved before V4.11
@@ -6347,7 +6656,7 @@ function buildPDF(d){
   const doc = new jsPDFCtor({ unit:'pt', format:'a4' });
   let y = drawLetterhead(doc, d);
 
-  y = sectionHeading(doc, 'Client & Schedule', y);
+  y = sectionHeading(doc, 'Client Details', y);
   y = kvTable(doc, y, clientKV(d, d.type).filter(function(r){ return r[0] !== 'CC email' && r[0] !== 'Actual date of service'; }));
 
   y = pdfProblemAreas(doc, d, y);   // "Potential Problem Areas": draws its own heading, and nothing at all when there are none
@@ -6373,8 +6682,10 @@ function buildPDF(d){
     y = pdfPhotos(doc, Object.assign({}, d, { photos: loosePhotos }), y);
   }
 
-  if(y + 27 + 66 + 80 > doc.internal.pageSize.getHeight() - PDF_BOTTOM){ doc.addPage(); y = PDF_TOP; } // keep the Sign-off heading together with its signature boxes
+  const schedRows = scheduleKV(d).filter(function(r){ return r[0] !== 'Actual date of service'; });   // as before, the PDF does not print the actual date
+  if(y + 27 + schedRows.length * 24 + 16 + 66 + 80 + (crewList(d).length ? 28 : 0) > doc.internal.pageSize.getHeight() - PDF_BOTTOM){ doc.addPage(); y = PDF_TOP; } // keep the Sign-off heading together with the date and time and the signature boxes (and the technicians line under them)
   y = sectionHeading(doc, 'Sign-off', y);
+  y = kvTable(doc, y, schedRows);   // Service date and Time: the last thing before the signatures
   y = pdfSignoff(doc, d, y);
 
   finalizeAllPages(doc, d);
@@ -7970,7 +8281,11 @@ async function sendTestEmail(toEmail){
    ============================================================ */
 function emptyDraft(type){
   const d = emptyDraftBase(type);
-  if(type === 'mcdo') d.client.natureOfBusiness = 'Fast-food restaurant';   // the paper form's "Nature of business"
+  if(type === 'mcdo'){
+    d.client.natureOfBusiness = 'Fast-food restaurant';   // the paper form's "Nature of business"
+    d.client.structureOthers = [];
+    Object.assign(d.service, { mcdoAreasTreated:{}, natureOfWorkOthers:[], gpcPestOthers:[], gpcPestLevels:{}, actionOthers:[] });   // Areas treated, the "Others" entries and how heavy each pest is
+  }
   return d;
 }
 function emptyDraftBase(type){
@@ -8076,8 +8391,7 @@ function buildStepClient(container, only){
     html += '<div class="field"><label>Type of structure</label><div class="chip-group" id="structureChips">'+
       MCDO_STRUCTURES.map(function(s){ return chipHTML(s, d.client.structureType===s); }).join('') +
     '</div></div>';
-    html += '<div id="structureOtherWrap" style="display:'+(d.client.structureType==='Others'?'block':'none')+';">'+
-      field('Others (specify)', 'f_structureOther', 'text', d.client.structureOther, {placeholder:'Specify the type of structure'}) + '</div>';
+    html += mcdoOthEditorHTML('mcStruct', mcdoOthersOf(d.client, 'structureOthers', 'structureOther'), { show: d.client.structureType === 'Others', placeholder: 'Specify the type of structure', label: 'Others (specify) \u2014 add one or more' });
     html += field('Nature of business', 'f_natureOfBusiness', 'text', d.client.natureOfBusiness, {placeholder:'e.g. Fast-food restaurant'});
   } else {
     html += field('Company / property name', 'f_name', 'text', d.client.name, {required:true, placeholder:'e.g. Sea Residences'});
@@ -8093,16 +8407,6 @@ function buildStepClient(container, only){
   html += '<div class="row-2 row-stack-sm">'+
     field('Client email', 'f_email', 'email', d.client.email, {required:true, placeholder:'client@email.com'}) +
     field('CC email (optional)', 'f_ccEmail', 'email', d.client.ccEmail, {placeholder:'mainoffice@gepestcon.com'}) +
-  '</div>';
-
-  html += '<hr class="hairline">';
-  html += '<div class="row-2">'+
-    field('Service date', 'f_serviceDate', 'date', d.schedule.serviceDate, {required:true}) +
-    field('Actual date of service', 'f_actualDate', 'date', d.schedule.actualDate, {}) +
-  '</div>';
-  html += '<div class="row-2">'+
-    field('Time started', 'f_timeStarted', 'time', d.schedule.timeStarted, {}) +
-    field('Time finished', 'f_timeFinished', 'time', d.schedule.timeFinished, {}) +
   '</div>';
 
   container.innerHTML = html;
@@ -8146,10 +8450,10 @@ function buildStepClient(container, only){
       c.addEventListener('click', function(){
         qsa('#structureChips .chip', container).forEach(function(x){ x.classList.remove('is-on'); });
         c.classList.add('is-on');
-        const otherWrap = qs('#structureOtherWrap', container);
-        if(otherWrap) otherWrap.style.display = (c.dataset.val === 'Others') ? 'block' : 'none';
+        if(type==='mcdo') mcdoOthToggle(container, 'mcStruct', c.dataset.val === 'Others');
       });
     });
+    if(type==='mcdo') mcdoWireOth(container, 'mcStruct');
   }
 }
 function saveClientStep(){
@@ -8186,7 +8490,8 @@ function saveClientStep(){
     d.client.natureOfBusiness = val('f_natureOfBusiness');
     const mcChip = qs('#structureChips .chip.is-on', container);
     d.client.structureType = mcChip ? mcChip.dataset.val : d.client.structureType;
-    d.client.structureOther = d.client.structureType === 'Others' ? val('f_structureOther') : '';
+    d.client.structureOthers = d.client.structureType === 'Others' ? mcdoReadOthers(container, 'mcStruct') : [];
+    d.client.structureOther = d.client.structureOthers.join('; ');   // the one-line text that older screens and reports read
     mcdoStoreKeepCanonicalNumber(d);
   } else {
     d.client.name = val('f_name');
@@ -8196,10 +8501,6 @@ function saveClientStep(){
   }
   d.client.email = val('f_email');
   d.client.ccEmail = val('f_ccEmail');
-  d.schedule.serviceDate = val('f_serviceDate') || todayISO();
-  d.schedule.actualDate = val('f_actualDate');
-  d.schedule.timeStarted = val('f_timeStarted');
-  d.schedule.timeFinished = val('f_timeFinished');
 
   const nameOk = type==='seven11' ? d.client.storeName : d.client.name;
   if(!nameOk){
@@ -8432,23 +8733,29 @@ function readServiceGovernment(container, d){
 }
 
 /* ---------- McDonald's Service Details (follows the paper Service and Accomplishment Report) ----------
-   The AREA of a finding is picked once, in the Problem Areas step; it is not asked again here, and neither is the recommendation. */
+   1 Areas treated (the paper checklist), 2 Work done (every pest noted gets Light / Medium / High), 3 Entry points and the customer's
+   responsibilities, 4 Chemicals and materials. There is no Problem Areas step for McDonald's. Every "Others" takes one or more entries. */
 function mcdoChipsFieldHTML(label, chipsId, options, picked){
   return '<div class="field"><label>' + escapeHTML(label) + '</label><div class="chip-group" id="' + chipsId + '">' +
     options.map(function(o){ return chipHTML(o, picked.indexOf(o) !== -1); }).join('') + '</div></div>';
 }
-function mcdoOthersFieldHTML(chipsId, otherKey, value, show, placeholder){
-  return '<div class="field" id="' + chipsId + 'OtherWrap" style="display:' + (show ? 'block' : 'none') + ';"><label for="' + chipsId + 'Other">If ' + escapeHTML(otherKey) + ', specify</label>' +
-    '<input class="input" id="' + chipsId + 'Other" maxlength="80" autocomplete="off" placeholder="' + escapeHTML(placeholder || 'Specify') + '" value="' + escapeHTML(value || '') + '"></div>';
+/* the box under a chip row's "Others" chip: one line for each thing typed (entries = a list; levels = pest -> Light / Medium / High) */
+function mcdoOthersFieldHTML(chipsId, otherKey, entries, show, placeholder, levels){
+  const what = { mcNow:'Other nature of work', mcGpc:'Other pests', mcAct:'Other treatment' }[chipsId] || 'Others';
+  return mcdoOthEditorHTML(chipsId + 'Other', entries, { show: show, placeholder: placeholder, label: what + ' — add one or more', levels: levels });
 }
 function serviceHTMLMcdo(d){
   const s = d.service, pk = function(v){ return Array.isArray(v) ? v : []; };
+  const areas = mcdoAreasHTML(s);   // 1. Areas treated: the paper checklist
+  const pests = pk(s.gpcPests), pestOth = mcdoOthersOf(s, 'gpcPestOthers', 'gpcPestOther'), lvl = s.gpcPestLevels || {}, othLvl = {};
+  pestOth.forEach(function(n){ othLvl[n] = lvl['Other: ' + n] || ''; });
   let a = mcdoChipsFieldHTML('Nature of work', 'mcNow', MCDO_NATURE_OF_WORK, pk(s.natureOfWork)) +
-    mcdoOthersFieldHTML('mcNow', 'Others', s.natureOfWorkOther, pk(s.natureOfWork).indexOf('Others') !== -1, 'e.g. Disinfection');
-  a += mcdoChipsFieldHTML('Pests noted (general pest control)', 'mcGpc', MCDO_GPC_PESTS, pk(s.gpcPests)) +
-    mcdoOthersFieldHTML('mcGpc', 'Other Pests', s.gpcPestOther, pk(s.gpcPests).indexOf('Other Pests') !== -1, 'Name the pest');
+    mcdoOthersFieldHTML('mcNow', 'Others', mcdoOthersOf(s, 'natureOfWorkOthers', 'natureOfWorkOther'), pk(s.natureOfWork).indexOf('Others') !== -1, 'e.g. Disinfection');
+  a += mcdoChipsFieldHTML('Pests noted (general pest control)', 'mcGpc', MCDO_GPC_PESTS, pests) +
+    mcdoPestLevelsPanelHTML(pests, lvl) +   // a Light / Medium / High line for every pest ticked above, right under the pests
+    mcdoOthersFieldHTML('mcGpc', 'Other Pests', pestOth, pests.indexOf('Other Pests') !== -1, 'Name the pest', othLvl);   // typed pests carry their own Light / Medium / High
   a += mcdoChipsFieldHTML('Action taken / treatment done', 'mcAct', MCDO_ACTIONS, pk(s.actionTaken)) +
-    mcdoOthersFieldHTML('mcAct', 'Others', s.actionOther, pk(s.actionTaken).indexOf('Others') !== -1, 'Specify the treatment');
+    mcdoOthersFieldHTML('mcAct', 'Others', mcdoOthersOf(s, 'actionOthers', 'actionOther'), pk(s.actionTaken).indexOf('Others') !== -1, 'Specify the treatment');
 
   let b = '<div class="group-block"><div class="group-title">Rodent entry point \u2014 needs the following</div>' +
     '<div class="row-2">' + field('Sealing', 'f_sealing', 'text', s.sealing, {placeholder:'e.g. Door sweep'}) + field('Barriers', 'f_barriers', 'text', s.barriers, {placeholder:'e.g. Mesh screen'}) + '</div></div>';
@@ -8458,45 +8765,47 @@ function serviceHTMLMcdo(d){
     textareaField('Renovation', 'f_renovation', s.renovation, {rows:2, placeholder:'Optional'}) + '</div>';
 
   const c = chemicalsBlockHTML(d, false) + materialsBlockHTML(d);
-  const e = '<p class="small-muted" style="margin:0 0 6px;">Degree of infestation per pest</p>' +
-    pestSeverityListHTML('find', MCDO_FINDINGS_PESTS, (d.findings && d.findings.byPest) || {}, {labels:['Light','Medium','High'], withLocation:false});
-  return svcWrap('mcdo', [['work','Work done',a], ['entry','Entry points & customer responsibilities',b], ['chemical','Chemicals & materials',c], ['findings','Findings \u2014 degree of infestation',e]]);
+  return svcWrap('mcdo', [['areas','Areas treated',areas], ['work','Work done',a], ['entry','Entry points & customer responsibilities',b], ['chemical','Chemicals & materials',c]]);
 }
-/* a chip row where the chip called otherKey opens a text box */
+/* a chip row where the chip called otherKey opens a box for one or more typed entries */
 function mcdoWireOthers(container, chipsId, otherKey){
-  const chips = qs('#' + chipsId, container), wrap = qs('#' + chipsId + 'OtherWrap', container), inp = qs('#' + chipsId + 'Other', container);
+  const chips = qs('#' + chipsId, container);
   if(!chips) return;
   qsa('.chip', chips).forEach(function(c){
     c.addEventListener('click', function(){
       c.classList.toggle('is-on');
-      if(c.dataset.val === otherKey && wrap){
-        const on = c.classList.contains('is-on');
-        wrap.style.display = on ? 'block' : 'none';
-        if(on && inp){ try{ inp.focus({ preventScroll:true }); }catch(e){} }
-        else if(inp) inp.value = '';
-      }
+      if(c.dataset.val === otherKey) mcdoOthToggle(container, chipsId + 'Other', c.classList.contains('is-on'));
     });
   });
+  mcdoWireOth(container, chipsId + 'Other');
 }
 function wireServiceMcdo(container){
+  mcdoWireAreas(container);
   mcdoWireOthers(container, 'mcNow', 'Others');
   mcdoWireOthers(container, 'mcGpc', 'Other Pests');
   mcdoWireOthers(container, 'mcAct', 'Others');
-  wirePestSeverityList(container, 'find', MCDO_FINDINGS_PESTS);
+  qsa('#mcGpc .chip', container).forEach(function(c){ c.addEventListener('click', function(){ mcdoSyncPestLevels(container); }); });
+  const lvPanel = qs('#mcGpcLevels', container);
+  if(lvPanel) lvPanel.addEventListener('click', function(e){
+    const b = e.target && e.target.closest ? e.target.closest('.gauge-btn') : null;
+    if(b && lvPanel.contains(b)) mcdoPickLevel(b);
+  });
   wireChemicals(container);
 }
 function readServiceMcdo(container, d){
   const s = d.service;
   const pick = function(id){ return qsa('#' + id + ' .chip.is-on', container).map(function(c){ return c.dataset.val; }); };
   const txt = function(id){ const el = qs('#' + id, container); return el ? el.value.trim() : ''; };
-  s.natureOfWork = pick('mcNow');  s.natureOfWorkOther = s.natureOfWork.indexOf('Others') !== -1 ? txt('mcNowOther') : '';
-  s.gpcPests = pick('mcGpc');      s.gpcPestOther = s.gpcPests.indexOf('Other Pests') !== -1 ? txt('mcGpcOther') : '';
-  s.actionTaken = pick('mcAct');   s.actionOther = s.actionTaken.indexOf('Others') !== -1 ? txt('mcActOther') : '';
+  const others = function(chipsId, key){ return pick(chipsId).indexOf(key) !== -1 ? mcdoReadOthers(container, chipsId + 'Other') : []; };
+  if(qs('details.mc-grp', container)) s.mcdoAreasTreated = mcdoReadAreas(container);
+  s.natureOfWork = pick('mcNow');  s.natureOfWorkOthers = others('mcNow', 'Others');      s.natureOfWorkOther = s.natureOfWorkOthers.join('; ');
+  s.gpcPests = pick('mcGpc');      s.gpcPestOthers = others('mcGpc', 'Other Pests');      s.gpcPestOther = s.gpcPestOthers.join('; ');
+  s.gpcPestLevels = mcdoReadPestLevels(container);   // { 'Roaches': 'Medium', 'Other: Ants': 'High' }
+  s.actionTaken = pick('mcAct');   s.actionOthers = others('mcAct', 'Others');            s.actionOther = s.actionOthers.join('; ');
   s.sealing = txt('f_sealing'); s.barriers = txt('f_barriers');
   s.sanitationNeeds = txt('f_sanitation'); s.repairMaintenance = txt('f_repair'); s.renovation = txt('f_renovation');
   readChemicals(container, d, false);
-  if(!d.findings) d.findings = {};
-  d.findings.byPest = readPestSeverityList(container, 'find', MCDO_FINDINGS_PESTS, false);
+  // the old "Findings - degree of infestation" list is gone: how heavy each pest is now comes from Work done. A report saved earlier keeps its findings as they were.
 }
 
 function buildStepService(container, only){
@@ -8594,6 +8903,7 @@ function problemMissingText(missing){
   return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
 }
 function firstIncompleteProblem(d){
+  if(((d && d.type) || state.reportType) === 'mcdo') return null;   // McDonald's has no Problem Areas step any more
   const list = problemsOf(d);
   for(let i = 0; i < list.length; i++){
     const m = problemMissing(list[i]);
@@ -9571,6 +9881,7 @@ function buildStepSignoff(container){
   let html = '';
   crewEnsure(d);
   html += crewFieldHTML();
+  html += scheduleFieldsHTML(d);   // Service date, Actual date of service, Time started, Time finished: the last thing before the technician signs
   html += signoffPartyHTML('Tech', 'Technician representative signature', 'Required: sign with finger, stylus, or mouse', 'hand');
 
   html += '<hr class="hairline">';
@@ -9603,6 +9914,7 @@ function saveSignoffStep(){
   const container = qs('#stepBody');
   const d = state.draft;
   crewEnsure(d);   // the list and the representative are kept in the draft as they are changed on screen
+  readScheduleFields(container, d);   // service date, actual date, time started, time finished
   d.signOff.clientRepName = qs('#f_clientRepName', container).value.trim();
   d.signOff.clientRemarks = qs('#f_clientRemarks', container).value.trim();
   const pickedRate = qs('.rate-btn.is-picked', container);
@@ -9624,11 +9936,11 @@ function saveSignoffStep(){
 
 function stepHintText(stepKey, type){
   const map = {
-    client: type==='seven11' ? 'Type the store number and a saved store fills in by itself. Then check when the service happened.' : 'Who this report is for, and when the service happened.',
+    client: type==='seven11' ? 'Type the store number and a saved store fills in by itself.' : 'Who this report is for.',
     problems: 'Photos with an explanation: where the problem is, what you found and what you recommend.',
     service: 'Tap a section to open it. Everything here is optional and each section shows what is already filled.',
     concern: '',
-    signoff: 'Check who worked on the visit and who talks to the customer, then sign off and capture client feedback. The technician must sign by hand and the client representative\u2019s name is required; the client may sign or take a photo of a signature or stamp.'
+    signoff: 'Check who worked on the visit and who talks to the customer, then check when the service happened, sign off and capture client feedback. The technician must sign by hand and the client representative\u2019s name is required; the client may sign or take a photo of a signature or stamp.'
   };
   return map[stepKey] || '';
 }
@@ -9908,7 +10220,8 @@ function savedDraftStepIndex(saved){
   const steps = wizardSteps(saved.reportType);
   const key = saved.stepKey === 'photos' ? 'problems' : saved.stepKey;   // the old Photo Evidence step is now Problem Areas
   let i = key ? steps.indexOf(key) : -1;
-  if(i < 0){ const old = WIZARD_STEPS_LEGACY[saved.step || 0]; i = steps.indexOf(old); }
+  if(i < 0){ const old = WIZARD_STEPS_LEGACY[saved.step || 0]; i = steps.indexOf(old); if(i < 0 && saved.reportType === 'mcdo' && (old === 'problems' || old === 'concern')) i = steps.indexOf('service'); }
+  if(i < 0 && saved.reportType === 'mcdo' && (key === 'problems' || key === 'concern')) i = steps.indexOf('service');
   return i < 0 ? 0 : i;
 }
 /* Phase 0.5 (U-03): when the page goes to the background (camera, another app, a call) Android may close it to free
@@ -9981,9 +10294,14 @@ function clientKV(d, type){
   rows.push(['Address', d.client.address]);
   rows.push(['Client email', d.client.email]);
   if(d.client.ccEmail) rows.push(['CC email', d.client.ccEmail]);
-  rows.push(['Service date', formatDateDisplay(d.schedule.serviceDate)]);
-  if(d.schedule.actualDate && d.schedule.actualDate !== d.schedule.serviceDate) rows.push(['Actual date of service', formatDateDisplay(d.schedule.actualDate)]);
-  const timeStr = (d.schedule.timeStarted?formatTimeDisplay(d.schedule.timeStarted):'') + (d.schedule.timeFinished?(' \u2013 '+formatTimeDisplay(d.schedule.timeFinished)):'');
+  return rows;
+}
+/* Service date, Actual date of service and Time: shown with the sign-off, right above the technician's signature */
+function scheduleKV(d){
+  const s = (d && d.schedule) || {}, rows = [];
+  rows.push(['Service date', formatDateDisplay(s.serviceDate)]);
+  if(s.actualDate && s.actualDate !== s.serviceDate) rows.push(['Actual date of service', formatDateDisplay(s.actualDate)]);
+  const timeStr = (s.timeStarted ? formatTimeDisplay(s.timeStarted) : '') + (s.timeFinished ? (' \u2013 ' + formatTimeDisplay(s.timeFinished)) : '');
   rows.push(['Time', timeStr]);
   return rows;
 }
@@ -10020,14 +10338,16 @@ function serviceKV(d, type){
     rows.push(['Findings', findSummary]);
   } else if(type==='mcdo'){
     const sv = d.service || {};
+    const treated = mcdoAreasTreatedRows(d);   // Areas treated come first, as in the form
+    if(treated.length) treated.forEach(function(r){ rows.push(['Areas treated \u2014 ' + r[0], r[1]]); });
+    else rows.push(['Areas treated', '']);
     rows.push(['Nature of work', mcdoJoin(sv.natureOfWork, 'Others', sv.natureOfWorkOther)]);
-    rows.push(['Pests noted', mcdoJoin(sv.gpcPests, 'Other Pests', sv.gpcPestOther)]);
+    rows.push(['Pests noted', mcdoPestsText(sv)]);   // every pest with its Light / Medium / High
     rows.push(['Action taken', mcdoJoin(sv.actionTaken, 'Others', sv.actionOther)]);
-    mcdoAreasTreatedRows(d).forEach(function(r){ rows.push(['Areas treated \u2014 ' + r[0], r[1]]); });
     [['Rodent entry point', sv.rodentEntryPoint], ['Sealing needed', sv.sealing], ['Barriers needed', sv.barriers], ['Sanitation needs improvement', sv.sanitationNeeds], ['Repair & maintenance', sv.repairMaintenance], ['Renovation', sv.renovation]].forEach(function(r){ if(r[1]) rows.push(r); });
     chemKvRows(d, 'government', ', ').forEach(function(r){ if(r[1]) rows.push(r); }); matKvRows(d, ', ').forEach(function(r){ rows.push(r); });
     const mcFind = Object.keys((d.findings && d.findings.byPest) || {}).map(function(k){ return d.findings.byPest[k]; }).filter(function(r){ return r && r.severity; }).map(function(r){ return r.pest + ': ' + r.severity; }).join(', ');
-    rows.push(['Findings', mcFind]);
+    if(mcFind) rows.push(['Findings', mcFind]);   // only a report saved before V4.14 has this list; now the level of each pest is part of Pests noted
     if(sv.findingAreas) rows.push(['Specify areas', sv.findingAreas]);                // only in reports saved before V4.11
     if(sv.recommendations) rows.push(['Recommendation/s', sv.recommendations]);        // only in reports saved before V4.11
   }
@@ -10070,7 +10390,7 @@ function reviewPhotosBlock(d, stepIdx){
 function reviewSignoffBlock(d, stepIdx, alwaysRemarks){
   const so = d.signOff || {};
   // a saved report keeps its signature / stamp as a file path instead of the picture itself
-  const rows = [
+  const rows = scheduleKV(d).concat([
     ['Technician representative', so.technicianName],
     ['Technicians who worked', (Array.isArray(so.technicians) && so.technicians.length) ? so.technicians.join(', ') : ''],
     ['Technician signed', (so.technicianSig || so.technicianSigPath) ? 'Yes' : 'No'],
@@ -10079,7 +10399,7 @@ function reviewSignoffBlock(d, stepIdx, alwaysRemarks){
     ['Client signed', (so.clientSig || so.clientSigPath) ? 'Yes' : 'No'],
     ['Client stamp', (so.clientStamp || so.clientStampPath) ? 'Yes' : 'No'],
     ['Client satisfaction', so.satisfaction ? satisfactionLabel(so.satisfaction) : '']
-  ];
+  ]);
   if(so.clientRemarks || alwaysRemarks) rows.push(['Client remarks', so.clientRemarks]);
   return reviewBlock('Sign-off & feedback', stepIdx===undefined?wizardStepIndex('signoff'):stepIdx, rows);
 }
@@ -10096,11 +10416,11 @@ function renderReview(){
   html += '<p class="section-hint">Check the details below \u2014 you can jump back to fix anything.</p>';
   html += '<div class="ob-note-box" id="obReviewNote" hidden></div>';
   const stepAt = function(key){ return wizardStepIndex(key, type); }; // the Edit buttons must follow the step list: 7-Eleven has no photos step
-  html += reviewBlock('Client & schedule', stepAt('client'), clientKV(d, type));
+  html += reviewBlock('Client details', stepAt('client'), clientKV(d, type));
   migrateDraftProblems(d);
-  html += reviewProblemsBlock(d, stepAt('problems'));
+  if(type !== 'mcdo' || problemsOf(d).length) html += reviewProblemsBlock(d, stepAt('problems'));   // McDonald's has no Problem Areas step: only a draft that already has some shows them
   html += reviewBlock('Service details', stepAt('service'), serviceKV(d, type));
-  html += reviewPhotosBlock(d, stepAt('problems'));
+  html += reviewPhotosBlock(d, stepAt('problems') < 0 ? null : stepAt('problems'));
   html += concernReviewBlock(d, type, stepAt('concern'));
   html += reviewSignoffBlock(d, stepAt('signoff'));
   html += '</div>';
@@ -11826,11 +12146,6 @@ function quickSpecFor(d, section, label){
     if(label === 'Address') return one(F('Address', function(x){ return x.client.address; }, function(x, v){ x.client.address = v; }, { required: true }));
     if(label === 'Client email') return one(F('Client email', function(x){ return x.client.email; }, function(x, v){ x.client.email = v; }, { required: true, email: true }));
     if(label === 'CC email') return one(F('CC email', function(x){ return x.client.ccEmail; }, function(x, v){ x.client.ccEmail = v; }));
-    if(label === 'Service date') return one(F('Service date', function(x){ return x.schedule.serviceDate; }, function(x, v){ x.schedule.serviceDate = v; }, { kind: 'date', required: true }));
-    if(label === 'Actual date of service') return one(F('Actual date of service', function(x){ return x.schedule.actualDate; }, function(x, v){ x.schedule.actualDate = v; }, { kind: 'date' }));
-    if(label === 'Time') return { title: label, fields: [
-      F('Time started', function(x){ return String(x.schedule.timeStarted || '').slice(0, 5); }, function(x, v){ x.schedule.timeStarted = v; }, { kind: 'time' }),
-      F('Time finished', function(x){ return String(x.schedule.timeFinished || '').slice(0, 5); }, function(x, v){ x.schedule.timeFinished = v; }, { kind: 'time' }) ] };
     return null;
   }
   if(section === 'service' && t === 'seven11'){
@@ -11859,6 +12174,11 @@ function quickSpecFor(d, section, label){
     return null;
   }
   if(section === 'signoff'){
+    if(label === 'Service date') return one(F('Service date', function(x){ return x.schedule.serviceDate; }, function(x, v){ x.schedule.serviceDate = v; }, { kind: 'date', required: true }));
+    if(label === 'Actual date of service') return one(F('Actual date of service', function(x){ return x.schedule.actualDate; }, function(x, v){ x.schedule.actualDate = v; }, { kind: 'date' }));
+    if(label === 'Time') return { title: label, fields: [
+      F('Time started', function(x){ return String(x.schedule.timeStarted || '').slice(0, 5); }, function(x, v){ x.schedule.timeStarted = v; }, { kind: 'time' }),
+      F('Time finished', function(x){ return String(x.schedule.timeFinished || '').slice(0, 5); }, function(x, v){ x.schedule.timeFinished = v; }, { kind: 'time' }) ] };
     if(label === 'Client representative') return one(F('Client representative name', function(x){ return x.signOff.clientRepName; }, function(x, v){ x.signOff.clientRepName = v; }, { required: true }));
     if(label === 'Client remarks') return one(F('Client remarks', function(x){ return x.signOff.clientRemarks; }, function(x, v){ x.signOff.clientRemarks = v; }, { kind: 'textarea' }));
     if(label === 'Client satisfaction') return one(F('How happy is the client?', function(x){ return x.signOff.satisfaction; }, function(x, v){ x.signOff.satisfaction = v; }, { kind: 'select', options: QE_SATISFACTION }));
@@ -11924,8 +12244,13 @@ function focusEditTarget(label, pid){
   if(!el && label){
     let want = String(label).toLowerCase();
     want = EDIT_FOCUS_ALIAS[want] || want;
+    if(want.indexOf('areas treated') === 0){   // McDonald's "Areas treated \u2014 Kitchen": open that area's block, or else go to the Areas treated section
+      const gname = want.split(' \u2014 ')[1];
+      const g = gname ? qsa('details.mc-grp').find(function(x){ const n = qs('.mc-grp-name', x); return n && n.textContent.trim().toLowerCase() === gname; }) : null;
+      if(g){ g.open = true; el = qs('summary', g); } else want = 'areas treated';
+    }
     const nodes = qsa('#stepBody label, #stepBody .group-title, #stepBody .svc-title');
-    el = nodes.find(function(n){ return n.textContent.trim().toLowerCase().indexOf(want) === 0; }) || nodes.find(function(n){ return n.textContent.toLowerCase().indexOf(want) >= 0; }) || null;
+    el = el || nodes.find(function(n){ return n.textContent.trim().toLowerCase().indexOf(want) === 0; }) || nodes.find(function(n){ return n.textContent.toLowerCase().indexOf(want) >= 0; }) || null;
   }
   if(!el) return;
   try{ el.scrollIntoView({ block: 'center' }); }catch(e){}
@@ -11938,7 +12263,7 @@ function editButton(label){
   return b;
 }
 function decorateRowEdits(wrap, d){
-  const sections = { 'Client & schedule': 'client', 'Service details': 'service', 'Findings & remarks': 'concern', 'Sign-off & feedback': 'signoff' };
+  const sections = { 'Client details': 'client', 'Client & schedule': 'client', 'Service details': 'service', 'Findings & remarks': 'concern', 'Sign-off & feedback': 'signoff' };
   qsa('.review-block', wrap).forEach(function(block){
     const tEl = qs('.rb-title', block);
     const section = sections[((tEl && tEl.firstChild && tEl.firstChild.textContent) || '').trim()];
@@ -12021,7 +12346,7 @@ async function loadAndRenderDetail(wrap, id){
   if(d.accountId){
     html += '<button class="helper-banner" id="viewLinkedAccountBtn" style="width:100%;text-align:left;border:none;cursor:pointer;">'+icon('briefcase')+'<span>Linked to an account \u2014 view its full history '+icon('chevronRight')+'</span></button>';
   }
-  html += reviewBlock('Client & schedule', null, clientKV(d, d.type));
+  html += reviewBlock('Client details', null, clientKV(d, d.type));
   html += detailProblemsBlockHTML(d, null);
   html += reviewBlock('Service details', null, serviceKV(d, d.type));
   html += detailPhotosBlockHTML(d, photosEditable ? editAt('problems') : null);   // loose photos are re-homed into problem cards by the Problem Areas form; old per-store-area photos have no form, so no button
