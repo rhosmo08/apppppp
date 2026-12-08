@@ -6,7 +6,7 @@
 <!-- APP VERSION: the update system reads this number. When a NEWER number is deployed, every device that is on an older number is forced to update.
      To release a new version, change ONLY this number (for example 1.0.0 to 2.0.0) and deploy. Keep it as digits and dots.
      The first number is also the label shown next to the company name in the app: 1.x.x shows V1, 2.x.x shows V2, 3.x.x shows V3 (automatic). -->
-<meta name="app-version" content="4.14.0">
+<meta name="app-version" content="4.15.0">
 <title>GEPESTCON CO — Job Reports</title>
 <meta name="theme-color" content="#F6F5F3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -1928,6 +1928,55 @@ svg.ic-seven11{ background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAM
   .mc-lvl-row{ display:flex; align-items:center; justify-content:space-between; gap:14px; }
   .mc-lvl-row .gauge-picker{ margin-top:0; width:270px; flex:0 0 270px; }
 }
+
+/* ---- V4.15 Bulk actions: Select reports / Approve all / Email all ---- */
+.bk-head{ padding:12px 14px; margin:0 0 14px; }
+.bk-head-title{ display:flex; align-items:center; gap:8px; font-size:14px; margin-bottom:10px; }
+.bk-head-title svg{ width:18px; height:18px; color: var(--brand-dark); }
+.bk-head-btns{ display:flex; flex-wrap:wrap; gap:8px; }
+.bk-head-btns .btn.is-on{ background: var(--brand-pale); border-color: var(--brand); color: var(--brand-dark); }
+.bk-head-note{ margin:10px 0 0; }
+.bk-row{ display:flex; align-items:stretch; }
+.bk-row .hist-item{ flex:1 1 auto; min-width:0; width:auto; }
+.bk-row.is-on{ background: var(--brand-pale); }
+.bk-check{ flex:0 0 auto; display:flex; align-items:center; justify-content:center; width:44px; min-height:48px; cursor:pointer; }
+.bk-check input{ width:22px; height:22px; accent-color: var(--brand); cursor:pointer; }
+.bk-bar{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:10px; }
+.bk-bar-top{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.bk-bar-count{ font-size:14px; line-height:1.3; }
+.bk-bar-count span{ display:block; font-size:12px; color: var(--ink-soft); }
+.bk-bar-links{ display:flex; gap:14px; }
+.bk-link{ background:none; border:none; padding:6px 0; min-height:36px; color: var(--brand-dark); font-size:13.5px; font-weight:700; text-decoration:underline; cursor:pointer; }
+.bk-link:disabled{ color: var(--ink-faint); text-decoration:none; cursor:default; }
+.bk-bar-btns{ display:flex; gap:8px; }
+.bk-bar-btns .btn{ flex:1 1 0; min-height:46px; padding-left:8px; padding-right:8px; }
+.bk-lead{ margin:0 0 6px; font-size:15px; }
+.bk-points{ margin:0 0 12px 18px; padding:0; font-size:13.5px; line-height:1.55; }
+.bk-fold{ border:1.5px solid var(--line); border-radius: var(--radius-md); padding:0 12px; margin:0 0 10px; background: var(--paper); }
+.bk-fold > summary{ cursor:pointer; padding:11px 0; font-size:13.5px; font-weight:700; min-height:44px; display:flex; align-items:center; }
+.bk-fold[open] > summary{ border-bottom:1px solid var(--line); margin-bottom:6px; }
+.bk-fold-skip{ border-color: var(--warning-border); }
+.bk-fold-bad{ border-color: var(--danger-text); }
+.bk-list{ list-style:none; margin:0; padding:0 0 8px; max-height:260px; overflow-y:auto; }
+.bk-list li{ display:flex; flex-wrap:wrap; gap:2px 8px; padding:7px 0; border-bottom:1px solid var(--line); font-size:13px; }
+.bk-list li:last-child{ border-bottom:none; }
+.bk-li-no{ font-family: var(--font-mono); font-weight:700; }
+.bk-li-who{ flex:1 1 140px; min-width:0; overflow-wrap:anywhere; }
+.bk-li-x{ flex:1 1 100%; font-size:12px; color: var(--ink-soft); overflow-wrap:anywhere; }
+.bk-actions{ display:flex; gap:10px; }
+.bk-actions .btn{ flex:1 1 0; min-height:48px; }
+.bk-run{ text-align:center; }
+.bk-bigcount{ font-size:15px; color: var(--ink-soft); }
+.bk-bigcount b{ font-size:34px; color: var(--ink); line-height:1.1; }
+.bk-barwrap{ height:10px; border-radius:99px; background: var(--line); overflow:hidden; margin:10px 0; }
+.bk-barfill{ height:100%; width:0; background: var(--brand); transition: width .25s; }
+.bk-now{ margin:6px 0; font-size:13.5px; font-weight:700; overflow-wrap:anywhere; }
+.bk-tally{ display:flex; justify-content:center; gap:14px; font-size:13px; font-weight:700; margin:6px 0 10px; }
+.bk-log{ list-style:none; margin:0; padding:0; text-align:left; font-size:12.5px; font-family: var(--font-mono); }
+.bk-log li{ padding:3px 0; border-top:1px solid var(--line); }
+.bk-log .ok{ color: var(--forest-dark); }
+.bk-log .skip{ color: var(--ink-soft); }
+.bk-log .bad{ color: var(--danger-text); }
 </style>
 <style id="gepestcon-v411">
 /* ==== V4.11: McDonald's / Private / Government logos, McDo Stores, Analytics dashboard ==== */
@@ -3143,8 +3192,7 @@ const STEP_LABELS = { client:'Client Details', service:'Service Details', proble
    recommended (see POTENTIAL PROBLEM AREAS below). 7-Eleven also keeps its store-area photos inside Service Details (see PER-AREA PHOTO
    EVIDENCE below). Always use wizardSteps() / wizardStepIndex() instead of indexing WIZARD_STEPS directly. */
 const WIZARD_STEPS_SEVEN11 = ['client','problems','service','signoff'];   // 7-Eleven and Government have nothing left on the concern step, so it is skipped
-const WIZARD_STEPS_MCDO = ['client','service','signoff'];   // McDonald's has no Problem Areas step: the pests and how heavy they are are noted in Work done
-function wizardSteps(type){ const t = type || state.reportType; return t === 'private' ? WIZARD_STEPS : (t === 'mcdo' ? WIZARD_STEPS_MCDO : WIZARD_STEPS_SEVEN11); }
+function wizardSteps(type){ return (type || state.reportType) === 'private' ? WIZARD_STEPS : WIZARD_STEPS_SEVEN11; }
 function wizardStepIndex(key, type){ return wizardSteps(type).indexOf(key); }
 
 const LOCATIONS_5 = ['L1','L2','L4','L5','VRBU'];
@@ -3867,8 +3915,9 @@ function field(label, id, type, value, opts){
   opts = opts || {};
   const req = opts.required ? '<span class="req">*</span>' : '';
   const ph = opts.placeholder ? ' placeholder="'+escapeHTML(opts.placeholder)+'"' : '';
+  const im = opts.inputmode ? ' inputmode="'+opts.inputmode+'" autocapitalize="off" autocorrect="off" spellcheck="false"' : '';   // V4.15: an address list is typed as text with the email keyboard
   return '<div class="field"><label for="'+id+'">'+escapeHTML(label)+req+'</label>'+
-    '<input class="input" type="'+type+'" id="'+id+'" value="'+escapeHTML(value||'')+'"'+ph+'>'+
+    '<input class="input" type="'+type+'" id="'+id+'" value="'+escapeHTML(value||'')+'"'+ph+im+'>'+
     '<span class="err"></span></div>';
 }
 function selectField(label, id, value, options, opts){
@@ -5624,7 +5673,8 @@ const REPORT_SORTS = {
   newest:       [['created_at', false]],
   oldest:       [['created_at', true]],
   service_desc: [['service_date', false], ['time_started', false], ['created_at', false]],
-  service_asc:  [['service_date', true],  ['time_started', true],  ['created_at', true]]
+  service_asc:  [['service_date', true],  ['time_started', true],  ['created_at', true]],
+  bulk:         [['created_at', true], ['id', true]]   // V4.15: a fixed order, so reading the list in several parts never skips or repeats a report
 };
 /* year / month / day (all optional, as text) -> the first and last day as 'YYYY-MM-DD', or null when no date filter is set. */
 function reportDateRange(year, month, day){
@@ -5646,10 +5696,11 @@ function reportDateRange(year, month, day){
  *   dateBy  'service' (the date the work was done) or 'submitted' (the day the report was sent in)
  *   year / month / day  narrow the date; sort  one of REPORT_SORTS
  */
-async function listReportsPage({ page, search, type, status, area, dateBy, year, month, day, sort }){
-  const from = page * REPORTS_PAGE_SIZE;
-  const to = from + REPORTS_PAGE_SIZE - 1;
-  let q = sb.from('reports').select('*', { count:'exact' });
+async function listReportsPage({ page, search, type, status, area, dateBy, year, month, day, sort, columns, size, offset }){
+  const per = (typeof size === 'number' && size > 0) ? size : REPORTS_PAGE_SIZE;   // V4.15: size / offset / columns are only passed by the bulk actions
+  const from = (typeof offset === 'number' && offset >= 0) ? offset : page * per;
+  const to = from + per - 1;
+  let q = sb.from('reports').select(columns || '*', { count:'exact' });
   if(reportsOwnOnly()){ q = q.eq('technician_id', state.profile.id); }   // User Management: this position sees only its own reports
   if(type){ q = q.eq('type', type); }
   if(status){ q = q.eq('email_status', status); }
@@ -7129,10 +7180,10 @@ async function sendMailerTest(toEmail){
    Shows the email the way the client will get it: To, Cc, Subject (all editable), the message, and the PDF. The admin checks it, ticks the
    box and presses Send. Nothing is sent before that. */
 function emailListOk(s){
-  const parts = String(s || '').split(/[;,]/).map(function(x){ return x.trim(); }).filter(Boolean);
+  const parts = String(s || '').split(/[;,\s]+/).map(function(x){ return x.trim(); }).filter(Boolean);
   return parts.length > 0 && parts.every(function(x){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x); });
 }
-function normalizeEmailList(s){ return String(s || '').split(/[;,]/).map(function(x){ return x.trim(); }).filter(Boolean).join(', '); }
+function normalizeEmailList(s){ return String(s || '').split(/[;,\s]+/).map(function(x){ return x.trim(); }).filter(Boolean).join(', '); }
 /* To / Cc boxes that take one or more addresses. Each address becomes a chip; type or paste, then press Enter, comma, semicolon or space. */
 function ensureChipCss(){
   if(document.getElementById('chipsCss')) return;
@@ -7493,6 +7544,7 @@ function rememberSent(d, to, cc){
   const log = sentLog(); log[key] = { at: new Date().toISOString(), to: String(to || ''), cc: String(cc || '') };
   Object.keys(log).sort(function(a, b){ return String(log[b].at).localeCompare(String(log[a].at)); }).slice(200).forEach(function(k){ delete log[k]; });
   try{ localStorage.setItem(SENT_LOG_KEY, JSON.stringify(log)); }catch(e){}
+  try{ if(typeof bulkUnsureClear === 'function') bulkUnsureClear(key); }catch(e){}   // V4.15
 }
 /* A follow-up visit for the calendar (.ics), built from the saved report's client. */
 function followUpIcsEvent(d, date, time){
@@ -8403,10 +8455,10 @@ function buildStepClient(container, only){
   }
 
   html += '<hr class="hairline">';
-  html += '<div class="helper-banner"><span style="display:flex;">'+icon('mail')+'</span><span>The finished report is sent to this address automatically \u2014 double-check it before continuing.</span></div>';
+  html += '<div class="helper-banner"><span style="display:flex;">'+icon('mail')+'</span><span>The finished report is sent to this address automatically \u2014 double-check it before continuing. You can type more than one address in Client email and in CC, separated by commas.</span></div>';
   html += '<div class="row-2 row-stack-sm">'+
-    field('Client email', 'f_email', 'email', d.client.email, {required:true, placeholder:'client@email.com'}) +
-    field('CC email (optional)', 'f_ccEmail', 'email', d.client.ccEmail, {placeholder:'mainoffice@gepestcon.com'}) +
+    field('Client email (one or more)', 'f_email', 'text', d.client.email, {required:true, placeholder:'client@email.com, manager@email.com', inputmode:'email'}) +
+    field('CC email (optional, one or more)', 'f_ccEmail', 'text', d.client.ccEmail, {placeholder:'mainoffice@gepestcon.com', inputmode:'email'}) +
   '</div>';
 
   container.innerHTML = html;
@@ -8499,8 +8551,8 @@ function saveClientStep(){
     d.client.contactPerson = val('f_contactPerson');
     d.client.phone = val('f_phone');
   }
-  d.client.email = val('f_email');
-  d.client.ccEmail = val('f_ccEmail');
+  d.client.email = normalizeEmailList(val('f_email'));       // one or more addresses, saved as "a@x.com, b@y.com"
+  d.client.ccEmail = normalizeEmailList(val('f_ccEmail'));
 
   const nameOk = type==='seven11' ? d.client.storeName : d.client.name;
   if(!nameOk){
@@ -8509,9 +8561,13 @@ function saveClientStep(){
     return { valid:false, message: type==='seven11' ? 'Enter the store name to continue.' : type==='mcdo' ? 'Enter the restaurant / branch name to continue.' : 'Enter the client / property name to continue.' };
   }
   if(!d.client.address){ markFieldError('f_address','This is required.'); return { valid:false, message:'Enter the site address to continue.' }; }
-  if(!d.client.email || !validateEmail(d.client.email)){
-    markFieldError('f_email','Enter a valid email address.');
+  if(!d.client.email || !emailListOk(d.client.email)){
+    markFieldError('f_email','Enter a valid email address. For more than one, separate them with commas.');
     return { valid:false, message:'Enter a valid client email \u2014 this is where the report gets sent.' };
+  }
+  if(d.client.ccEmail && !emailListOk(d.client.ccEmail)){
+    markFieldError('f_ccEmail','Enter a valid email address. For more than one, separate them with commas.');
+    return { valid:false, message:'The CC email is not valid. Fix it or leave it empty.' };
   }
   return { valid:true };
 }
@@ -8734,7 +8790,7 @@ function readServiceGovernment(container, d){
 
 /* ---------- McDonald's Service Details (follows the paper Service and Accomplishment Report) ----------
    1 Areas treated (the paper checklist), 2 Work done (every pest noted gets Light / Medium / High), 3 Entry points and the customer's
-   responsibilities, 4 Chemicals and materials. There is no Problem Areas step for McDonald's. Every "Others" takes one or more entries. */
+   responsibilities, 4 Chemicals and materials. (The Problem Areas step is still step 2 of the form.) Every "Others" takes one or more entries. */
 function mcdoChipsFieldHTML(label, chipsId, options, picked){
   return '<div class="field"><label>' + escapeHTML(label) + '</label><div class="chip-group" id="' + chipsId + '">' +
     options.map(function(o){ return chipHTML(o, picked.indexOf(o) !== -1); }).join('') + '</div></div>';
@@ -8903,7 +8959,6 @@ function problemMissingText(missing){
   return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
 }
 function firstIncompleteProblem(d){
-  if(((d && d.type) || state.reportType) === 'mcdo') return null;   // McDonald's has no Problem Areas step any more
   const list = problemsOf(d);
   for(let i = 0; i < list.length; i++){
     const m = problemMissing(list[i]);
@@ -10220,8 +10275,7 @@ function savedDraftStepIndex(saved){
   const steps = wizardSteps(saved.reportType);
   const key = saved.stepKey === 'photos' ? 'problems' : saved.stepKey;   // the old Photo Evidence step is now Problem Areas
   let i = key ? steps.indexOf(key) : -1;
-  if(i < 0){ const old = WIZARD_STEPS_LEGACY[saved.step || 0]; i = steps.indexOf(old); if(i < 0 && saved.reportType === 'mcdo' && (old === 'problems' || old === 'concern')) i = steps.indexOf('service'); }
-  if(i < 0 && saved.reportType === 'mcdo' && (key === 'problems' || key === 'concern')) i = steps.indexOf('service');
+  if(i < 0){ const old = WIZARD_STEPS_LEGACY[saved.step || 0]; i = steps.indexOf(old); }
   return i < 0 ? 0 : i;
 }
 /* Phase 0.5 (U-03): when the page goes to the background (camera, another app, a call) Android may close it to free
@@ -10418,9 +10472,9 @@ function renderReview(){
   const stepAt = function(key){ return wizardStepIndex(key, type); }; // the Edit buttons must follow the step list: 7-Eleven has no photos step
   html += reviewBlock('Client details', stepAt('client'), clientKV(d, type));
   migrateDraftProblems(d);
-  if(type !== 'mcdo' || problemsOf(d).length) html += reviewProblemsBlock(d, stepAt('problems'));   // McDonald's has no Problem Areas step: only a draft that already has some shows them
+  html += reviewProblemsBlock(d, stepAt('problems'));
   html += reviewBlock('Service details', stepAt('service'), serviceKV(d, type));
-  html += reviewPhotosBlock(d, stepAt('problems') < 0 ? null : stepAt('problems'));
+  html += reviewPhotosBlock(d, stepAt('problems'));
   html += concernReviewBlock(d, type, stepAt('concern'));
   html += reviewSignoffBlock(d, stepAt('signoff'));
   html += '</div>';
@@ -11697,6 +11751,7 @@ function histSummaryText(count, f){
 function renderHistory(){
   const wrap = document.createElement('div');
   __histState = Object.assign({ page: 0, rows: [], count: 0 }, __histFilters);
+  bulkReset();   // V4.15: a new Job Reports screen never starts in Select mode
   const f = __histFilters;
   const wide = window.matchMedia && window.matchMedia('(min-width: 720px)').matches;
   const typeChips = [['', 'All types'], ['seven11', '7-Eleven'], ['private', 'Private'], ['government', 'Government'], ['mcdo', "McDonald's"]].map(function(t){
@@ -11710,6 +11765,7 @@ function renderHistory(){
   html += '<p class="section-hint" style="margin-bottom:18px;">Every report submitted with this app, shared with your team.</p>';
   if(can('reports.view_all') && can('reports.download_pdf')){ html += '<div style="margin:0 0 14px;"><button type="button" class="btn btn-secondary btn-sm" id="histDownloadAll">' + icon('download') + ' Download all</button></div>'; }   // V4.13 Download all (js/bulkDownload.js)
   if(accessIsAdmin() && can('reports.delete')){ html += '<div style="margin:0 0 14px;"><button type="button" class="btn btn-danger btn-sm" id="histDeleteAll">' + icon('trash') + ' Delete ALL reports</button></div>'; }   // TEMPORARY, see deleteAllReportsFlow
+  html += bulkHeaderHTML();   // V4.15 Select reports / Approve all / Email all (js/bulkActions.js)
   html += '<div data-outbox-host></div>';
   html += '<div class="card hist-filters">' +
     '<input class="input" id="histSearch" placeholder="Search client, control no. or technician" value="' + escapeHTML(f.search) + '">' +
@@ -11735,6 +11791,7 @@ function renderHistory(){
     Object.keys(HIST_DEFAULTS).forEach(function(k){ __histFilters[k] = __histState[k]; });
     const n = histActiveCount(__histState), badge = qs('#histBadge', wrap);
     if(badge){ badge.textContent = n; badge.hidden = !n; }
+    bulkListChanged();   // V4.15: what is selected is always what is on screen
     loadHistoryPage(listWrapEl, true);
   }
   qs('#histSearch', wrap).addEventListener('input', debounce(function(){
@@ -11793,6 +11850,7 @@ function renderHistory(){
   if(dlAllBtn){ dlAllBtn.addEventListener('click', function(){ bdOpen(__histState); }); }
   const delAllBtn = qs('#histDeleteAll', wrap);
   if(delAllBtn){ delAllBtn.addEventListener('click', function(){ deleteAllReportsFlow(reload); }); }
+  bulkWireHeader(wrap, reload);
   earliestReportYear().then(function(y){
     wrap.__earliest = y;
     const ys = qs('#histYear', wrap);
@@ -11840,7 +11898,7 @@ function renderHistList(target){
   __histState.rows.forEach(function(r){
     const k = histDayKey(r);
     if(k !== lastKey){ body += '<div class="hist-day">' + escapeHTML(histDayLabel(k)) + '</div>'; lastKey = k; }
-    body += historyItemHTML(r);
+    body += __bulk.on ? bulkRowHTML(r) : historyItemHTML(r);   // V4.15: in Select mode each row has a tick box
   });
   let html = '<div class="card" style="padding:2px 14px;">' + body + '</div>';
   const hasMore = __histState.rows.length < __histState.count;
@@ -11849,8 +11907,12 @@ function renderHistList(target){
   }
   target.innerHTML = html;
   qsa('.hist-item', target).forEach(function(el){
-    el.addEventListener('click', function(){ navigate('reportDetail', { viewingReportId: el.dataset.id }); });
+    el.addEventListener('click', function(){
+      if(__bulk.on){ bulkToggle(el.dataset.id); return; }   // V4.15: in Select mode a tap ticks the row instead of opening it
+      navigate('reportDetail', { viewingReportId: el.dataset.id });
+    });
   });
+  if(__bulk.on) bulkWireRows(target);
   const loadMoreBtn = qs('#histLoadMore', target);
   if(loadMoreBtn){
     loadMoreBtn.addEventListener('click', function(){
@@ -11859,6 +11921,575 @@ function renderHistList(target){
       loadHistoryPage(target, false);
     });
   }
+  if(__bulk.on) bulkPaintBar();
+}
+;
+/* ============================================================
+   FILE: js/bulkActions.js
+   ============================================================ */
+/* ============================================================
+   BULK ACTIONS (V4.15): Job Reports > "Select reports", "Approve all" and "Email all".
+   Nothing here is a new way of approving or emailing: every report goes through the SAME steps as the buttons on its own page.
+     Approve : the report is read again, approved with the approver's name / position / time (same fields as the Approve button), and its
+               stored PDF is rebuilt with that name (refreshStoredPdfWithApprover). Approving never emails anyone.
+     Email   : the report is read again, its stored PDF is fetched, and callMailer sends it from the company mailbox (same email, same
+               subject, same To / Cc as "Review and send email"), then it is marked as emailed.
+   Safety rules (an email cannot be unsent):
+     - one report at a time, in order, with a short rest between two emails; Stop works at any moment (after the report in progress);
+     - the status is checked again, report by report, right before acting: a report someone else already approved or emailed is skipped;
+     - bulk email only ever sends reports that are Approved and NOT yet emailed; it never sends one twice;
+     - a report is marked as emailed only after the sender confirmed it; if marking fails it is retried, and this phone remembers it;
+     - an email whose outcome is not known (the connection dropped) is NOT retried by itself and is flagged "Not confirmed";
+     - three failures in a row pause the run (usually the mailbox's sending limit or the connection);
+     - the person must tick that they checked the list, then there is a 5 second undo, as for a single email.
+   ============================================================ */
+const BULK_COLS = 'id,type,control_display,service_date,created_at,email_status,pdf_path,client,sign_off';
+const BULK_MAX = 3000;               // the most reports one "Select all" / "Approve all" / "Email all" takes
+const BULK_SHOW_MAX = 300;           // the most rows drawn in a list (the downloadable log has them all)
+const BULK_GAP_MS = 900;             // a short rest between two emails
+const BULK_FAILS_IN_A_ROW = 3;       // this many sender / database failures in a row pause the run
+const BULK_UNSURE_KEY = 'gepestcon_bulk_unsure';
+const BULK_LOCK_KEY = 'gepestcon_bulk_lock';
+const BULK_TAB = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+let __bulk = { on: false, picked: {}, busy: false, token: 0, reload: null };
+
+function bulkCanApprove(){ return !!canApproveReports(); }
+function bulkCanEmail(){ return !!can('reports.send_email'); }
+function bulkAvailable(){ return bulkCanApprove() || bulkCanEmail(); }
+function bulkSleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+function bulkStatus(r){ const s = r && r.email_status; return (s === 'manual' || s === 'sent') ? s : 'draft'; }
+function bulkNo(r){ return '#' + String((r && r.control_display) || ''); }
+function bulkWho(r){ const c = (r && r.client) || {}; return String(c.name || c.storeName || '').trim() || 'No client name'; }
+function bulkErr(e){ return String((e && (e.message || e.error_description || e.details)) || e || 'Unknown error').slice(0, 260); }
+function bulkDay(iso){ const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-PH', { year:'numeric', month:'short', day:'numeric' }); }
+function bulkMinutes(n, secsEach){ const m = Math.max(1, Math.round(n * secsEach / 60)); return m === 1 ? 'about 1 minute' : 'about ' + m + ' minutes'; }
+function bulkWord(n, one, many){ return n + ' ' + (n === 1 ? one : many); }
+/* "7-Eleven · North area · December 2026" (the filters of the list, without the status) or "all reports" */
+function bulkScopeText(f){
+  const parts = histSummaryText(0, Object.assign({}, f, { status: '' })).split(' · ').slice(1);
+  return parts.length ? parts.join(' · ') : 'all reports';
+}
+
+/* ---- what this phone is not sure about ---- */
+function bulkUnsureAll(){ try{ const o = JSON.parse(localStorage.getItem(BULK_UNSURE_KEY) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }catch(e){ return {}; } }
+function bulkUnsureSet(id, why){ try{ const o = bulkUnsureAll(); o[String(id)] = { at: new Date().toISOString(), why: String(why || '') }; localStorage.setItem(BULK_UNSURE_KEY, JSON.stringify(o)); }catch(e){} }
+function bulkUnsureClear(id){ try{ const o = bulkUnsureAll(); if(o[String(id)]){ delete o[String(id)]; localStorage.setItem(BULK_UNSURE_KEY, JSON.stringify(o)); } }catch(e){} }
+function bulkUnsureReset(){ try{ localStorage.removeItem(BULK_UNSURE_KEY); }catch(e){} }
+/* only one bulk run at a time on this device (two windows would otherwise both email the same reports) */
+function bulkLockTaken(){ try{ const o = JSON.parse(localStorage.getItem(BULK_LOCK_KEY) || 'null'); return !!(o && o.tab !== BULK_TAB && Date.now() - Number(o.at || 0) < 180000); }catch(e){ return false; } }
+function bulkLockBeat(){ try{ localStorage.setItem(BULK_LOCK_KEY, JSON.stringify({ tab: BULK_TAB, at: Date.now() })); }catch(e){} }
+function bulkLockFree(){ try{ const o = JSON.parse(localStorage.getItem(BULK_LOCK_KEY) || 'null'); if(o && o.tab === BULK_TAB) localStorage.removeItem(BULK_LOCK_KEY); }catch(e){} }
+
+/* ---- finding every report that matches the list's filters (not only the ones on screen) ---- */
+async function bulkFetchMatching(f, status, onProgress){
+  const out = [], seen = {}; let total = null, offset = 0, guard = 0;
+  for(;;){
+    const res = await listReportsPage({ page: 0, offset: offset, size: 500, columns: BULK_COLS, sort: 'bulk', search: f.search, type: f.type, area: f.area, status: status, dateBy: f.dateBy, year: f.year, month: f.month, day: f.day });
+    const rows = (res && res.rows) || [];
+    if(total === null) total = (res && res.count) || 0;
+    rows.forEach(function(r){ if(r && r.id && !seen[r.id]){ seen[r.id] = 1; out.push(r); } });
+    offset += rows.length;
+    if(onProgress) onProgress(Math.min(out.length, total), total);
+    if(!rows.length || offset >= total || out.length >= BULK_MAX || ++guard > 60) break;
+  }
+  return { rows: out.slice(0, BULK_MAX), total: total || 0, cut: (total || 0) > BULK_MAX };
+}
+
+/* ---- who gets approved / emailed, and who is left out (and why) ---- */
+function bulkCcOf(r, to){
+  const have = {}; String(to || '').split(/,\s*/).forEach(function(x){ have[x.toLowerCase()] = 1; });
+  return normalizeEmailList((r.client || {}).ccEmail).split(/,\s*/).filter(function(x){ return x && !have[x.toLowerCase()]; }).join(', ');
+}
+function bulkPlanApprove(rows){
+  const go = [], skip = [];
+  rows.forEach(function(r){
+    const st = bulkStatus(r);
+    if(st === 'sent') skip.push({ r: r, why: 'Already approved and emailed.' });
+    else if(st === 'manual') skip.push({ r: r, why: 'Already approved.' });
+    else if(!String((r.client || {}).email || '').trim()) skip.push({ r: r, why: 'No client email on the report. Open it, add the email, then approve.' });
+    else go.push(r);
+  });
+  return { go: go, skip: skip, fix: [] };
+}
+function bulkPlanEmail(rows){
+  const go = [], skip = [], fix = [], unsure = bulkUnsureAll();
+  rows.forEach(function(r){
+    const st = bulkStatus(r), c = r.client || {};
+    if(st === 'sent'){ skip.push({ r: r, why: 'Already emailed. Bulk email never sends a report twice.' }); return; }
+    if(st !== 'manual'){ skip.push({ r: r, why: 'Not approved yet.' }); return; }
+    if(!r.pdf_path){ skip.push({ r: r, why: 'This report has no PDF saved.' }); return; }
+    const to = normalizeEmailList(c.email);
+    if(!emailListOk(to)){ skip.push({ r: r, why: 'The client email is missing or not valid (' + (String(c.email || '').trim() || 'empty') + ').' }); return; }
+    const cc = bulkCcOf(r, to);
+    if(cc && !emailListOk(cc)){ skip.push({ r: r, why: 'The Cc email is not valid (' + cc + ').' }); return; }
+    const typo = to.split(/,\s*/).concat(cc ? cc.split(/,\s*/) : []).map(emailTypoHint).filter(Boolean)[0];
+    if(typo){ skip.push({ r: r, why: 'The address ' + typo.from + ' looks mistyped (did you mean ' + typo.fix + '?). Send this one from its own page, where you can correct it.' }); return; }
+    const was = sentLogFor(r.id);
+    if(was){ const it = { r: r, why: 'This phone already emailed it on ' + bulkDay(was.at) + ', but the list still shows Approved. It was not sent again.' }; skip.push(it); fix.push(it); return; }
+    if(unsure[String(r.id)]){ skip.push({ r: r, why: 'An earlier try did not finish, so it may already have been emailed. Check your Sent mail first, then use its own page.' }); return; }
+    go.push(Object.assign({}, r, { _to: to, _cc: cc }));
+  });
+  return { go: go, skip: skip, fix: fix };
+}
+
+/* ---- the files of a run (spreadsheet text) ---- */
+function bulkCsvDownload(name, head, lines){
+  const text = String.fromCharCode(0xFEFF) + [head].concat(lines).map(function(l){ return l.map(csvCell).join(','); }).join('\r\n');
+  downloadBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), name);
+}
+function bulkStamp(){ const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + pad2(d.getMinutes()); }
+
+/* ============================================================
+   SELECT MODE (checkboxes on the list and a bar at the bottom)
+   ============================================================ */
+function bulkHeaderHTML(){
+  if(!bulkAvailable()) return '';
+  return '<div class="card bk-head">' +
+    '<div class="bk-head-title">' + icon('checkSeal') + ' <b>Bulk actions</b></div>' +
+    '<div class="bk-head-btns">' +
+      '<button type="button" class="btn btn-secondary btn-sm" id="histSelect" aria-pressed="false">' + icon('check') + ' <span>Select reports</span></button>' +
+      (bulkCanApprove() ? '<button type="button" class="btn btn-secondary btn-sm" id="histApproveAll">' + icon('checkSeal') + ' Approve all</button>' : '') +
+      (bulkCanEmail() ? '<button type="button" class="btn btn-secondary btn-sm" id="histEmailAll">' + icon('mail') + ' Email all</button>' : '') +
+    '</div>' +
+    '<p class="small-muted bk-head-note">' + (bulkCanApprove() ? '<b>Approve all</b>' : '') + (bulkCanApprove() && bulkCanEmail() ? ' and ' : '') + (bulkCanEmail() ? '<b>Email all</b>' : '') + ' work on the reports that match the search and filters below. You see the list and confirm before anything happens.</p>' +
+  '</div>';
+}
+function bulkWireHeader(wrap, reload){
+  __bulk.reload = reload;
+  const sel = qs('#histSelect', wrap), ap = qs('#histApproveAll', wrap), em = qs('#histEmailAll', wrap);
+  if(sel) sel.addEventListener('click', function(){ if(__bulk.on) bulkExit(); else bulkEnter(); });
+  if(ap) ap.addEventListener('click', function(){ bulkQuick('approve'); });
+  if(em) em.addEventListener('click', function(){ bulkQuick('email'); });
+}
+function bulkSyncHeaderBtn(){
+  const b = qs('#histSelect'); if(!b) return;
+  b.setAttribute('aria-pressed', __bulk.on ? 'true' : 'false');
+  const s = qs('span', b); if(s) s.textContent = __bulk.on ? 'Stop selecting' : 'Select reports';
+  b.classList.toggle('is-on', __bulk.on);
+}
+function bulkReset(){ __bulk.on = false; __bulk.picked = {}; __bulk.token++; }   // a new Job Reports screen starts clean
+function bulkEnter(){
+  if(!bulkAvailable()) return;
+  __bulk.on = true; __bulk.picked = {}; __bulk.token++;
+  bulkSyncHeaderBtn(); bulkRepaint();
+}
+function bulkExit(){
+  __bulk.on = false; __bulk.picked = {}; __bulk.token++;
+  removeFooterBar(); bulkSyncHeaderBtn(); bulkRepaint();
+}
+function bulkListChanged(){ if(__bulk.on && Object.keys(__bulk.picked).length){ __bulk.picked = {}; } __bulk.token++; }   // a new search / filter: what you see is what is selected
+function bulkRepaint(){
+  const t = qs('#histListWrap');
+  if(t && state.screen === 'history' && __histState.rows && __histState.rows.length) renderHistList(t);
+  bulkPaintBar();
+}
+function bulkPickedRows(){ return Object.keys(__bulk.picked).map(function(k){ return __bulk.picked[k]; }); }
+function bulkCounts(rows){ const c = { draft: 0, manual: 0, sent: 0 }; rows.forEach(function(r){ c[bulkStatus(r)]++; }); return c; }
+function bulkRowHTML(r){
+  const on = !!__bulk.picked[r.id];
+  return '<div class="bk-row' + (on ? ' is-on' : '') + '" data-id="' + escapeHTML(r.id) + '">' +
+    '<label class="bk-check" aria-label="Select report ' + escapeHTML(bulkNo(r)) + '"><input type="checkbox" data-bk-id="' + escapeHTML(r.id) + '"' + (on ? ' checked' : '') + '></label>' +
+    historyItemHTML(r) + '</div>';
+}
+function bulkWireRows(target){
+  qsa('input[data-bk-id]', target).forEach(function(cb){
+    cb.addEventListener('change', function(){ bulkToggle(cb.dataset.bkId, cb.checked); });
+  });
+}
+function bulkToggle(id, on){
+  id = String(id);
+  const r = (__histState.rows || []).filter(function(x){ return String(x.id) === id; })[0] || __bulk.picked[id];
+  if(on === undefined) on = !__bulk.picked[id];
+  if(on && r) __bulk.picked[id] = r; else delete __bulk.picked[id];
+  qsa('.bk-row').forEach(function(row){
+    if(row.dataset.id !== id) return;
+    const cb = qs('input', row); if(cb) cb.checked = !!__bulk.picked[id];
+    row.classList.toggle('is-on', !!__bulk.picked[id]);
+  });
+  bulkPaintBar();
+}
+function bulkPaintBar(){
+  if(!__bulk.on || state.screen !== 'history' || !qs('#histListWrap')) return;
+  const rows = bulkPickedRows(), c = bulkCounts(rows), total = __histState.count || 0;
+  const bits = [];
+  if(c.draft) bits.push(c.draft + ' awaiting approval');
+  if(c.manual) bits.push(c.manual + ' approved');
+  if(c.sent) bits.push(c.sent + ' emailed');
+  setFooterBar('<div class="bk-bar">' +
+    '<div class="bk-bar-top"><div class="bk-bar-count"><b>' + rows.length + '</b> selected' + (bits.length ? '<span>' + escapeHTML(bits.join(' · ')) + '</span>' : '') + '</div>' +
+      '<div class="bk-bar-links"><button type="button" class="bk-link" id="bkAll"' + (total ? '' : ' disabled') + '>Select all ' + total + '</button><button type="button" class="bk-link" id="bkNone"' + (rows.length ? '' : ' disabled') + '>Clear</button></div></div>' +
+    '<div class="bk-bar-btns">' +
+      (bulkCanApprove() ? '<button type="button" class="btn btn-primary" id="bkApprove"' + (c.draft ? '' : ' disabled') + '>Approve (' + c.draft + ')</button>' : '') +
+      (bulkCanEmail() ? '<button type="button" class="btn btn-primary" id="bkEmail"' + (c.manual ? '' : ' disabled') + '>Email (' + c.manual + ')</button>' : '') +
+      '<button type="button" class="btn btn-secondary" id="bkDone">Done</button>' +
+    '</div></div>');
+  const on = function(id, fn){ const b = qs('#' + id); if(b) b.addEventListener('click', fn); };
+  on('bkAll', bulkSelectAll);
+  on('bkNone', function(){ __bulk.picked = {}; __bulk.token++; bulkRepaint(); });
+  on('bkDone', bulkExit);
+  on('bkApprove', function(){ bulkOpenConfirm('approve', bulkPickedRows(), { scope: 'the reports you selected' }); });
+  on('bkEmail', function(){ bulkOpenConfirm('email', bulkPickedRows(), { scope: 'the reports you selected' }); });
+}
+async function bulkSelectAll(){
+  const btn = qs('#bkAll'), token = __bulk.token;
+  if(btn){ btn.disabled = true; btn.textContent = 'Selecting...'; }
+  try{
+    const res = await bulkFetchMatching(__histState, __histState.status, function(n, t){ const b = qs('#bkAll'); if(b) b.textContent = 'Selecting ' + n + ' of ' + t + '...'; });
+    if(!__bulk.on || token !== __bulk.token || state.screen !== 'history') return;   // the list changed meanwhile: do not select anything hidden
+    res.rows.forEach(function(r){ __bulk.picked[r.id] = r; });
+    if(res.cut) toast('Only the first ' + BULK_MAX + ' of ' + res.total + ' reports were selected. Narrow the filters or run it again afterwards.', 'error');
+  }catch(e){ console.error('Select all failed', e); toast('Could not select them all: ' + bulkErr(e), 'error'); }
+  if(__bulk.on && token === __bulk.token) bulkRepaint();
+}
+
+/* ============================================================
+   "APPROVE ALL" / "EMAIL ALL" (everything that matches the list's filters) and the confirmation window
+   ============================================================ */
+function bulkGate(kind){
+  if(__bulk.busy || bulkLockTaken()){ toast('A bulk run is already going on. Wait for it to finish.', 'error'); return false; }
+  if(kind === 'approve' && !bulkCanApprove()){ toast('Your position cannot approve reports.', 'error'); return false; }
+  if(kind === 'email'){
+    if(!bulkCanEmail()){ toast('Your position cannot email reports.', 'error'); return false; }
+    if(!mailerConfigured()){
+      openModal('<p style="margin:0 0 10px;">Emailing many reports at once needs the company email sender, and it is not set up on this device yet.</p>' +
+        '<p class="small-muted" style="margin:0 0 14px;">Open <b>Settings</b> and follow the steps under &ldquo;Send emails from your company email&rdquo;. Until then you can still email a report from its own page.</p>' +
+        '<button type="button" class="btn btn-primary btn-block" id="bkOkClose">OK</button>', { title: 'Email sender not set up' });
+      const b = qs('#bkOkClose'); if(b) b.addEventListener('click', closeModal);
+      return false;
+    }
+  }
+  if(typeof navigator !== 'undefined' && navigator.onLine === false){ toast('You are offline. Connect to the internet and try again.', 'error'); return false; }
+  return true;
+}
+async function bulkQuick(kind){
+  if(!bulkGate(kind)) return;
+  const status = kind === 'approve' ? 'draft' : 'manual', f = Object.assign({}, __histState);
+  const body = openModal('<p class="small-muted" id="bkFind" role="status">Finding the reports...</p>', { title: kind === 'approve' ? 'Approve all' : 'Email all' });
+  const el = qs('#bkFind', body);
+  try{
+    const res = await bulkFetchMatching(f, status, function(n, t){ if(el) el.textContent = 'Found ' + n + ' of ' + t + '...'; });
+    if(!document.body.contains(el)) return;   // the window was closed meanwhile
+    bulkOpenConfirm(kind, res.rows, { scope: bulkScopeText(f), cut: res.cut, total: res.total });
+  }catch(e){
+    console.error('Bulk find failed', e);
+    if(document.body.contains(el)) el.innerHTML = '<span style="color:var(--danger-text);">Could not find the reports: ' + escapeHTML(bulkErr(e)) + '</span>';
+  }
+}
+function bulkListHTML(items, extraOf){
+  const shown = items.slice(0, BULK_SHOW_MAX);
+  return '<ul class="bk-list">' + shown.map(function(it){
+    const r = it.r || it, x = extraOf ? extraOf(it) : '';
+    return '<li><span class="bk-li-no">' + escapeHTML(bulkNo(r)) + '</span><span class="bk-li-who">' + escapeHTML(bulkWho(r)) + '</span>' + (x ? '<span class="bk-li-x">' + x + '</span>' : '') + '</li>';
+  }).join('') + '</ul>' + (items.length > shown.length ? '<p class="small-muted" style="margin:6px 0 0;">...and ' + (items.length - shown.length) + ' more. The downloadable list has all of them.</p>' : '');
+}
+function bulkGroupSkips(skip){
+  const g = {}; skip.forEach(function(s){ const k = s.why.split(' (')[0].split('. ')[0]; g[k] = (g[k] || 0) + 1; });
+  return Object.keys(g).map(function(k){ return g[k] + ' &times; ' + escapeHTML(k); }).join('<br>');
+}
+function bulkOpenConfirm(kind, rows, o){
+  o = o || {};
+  if(!rows || !rows.length){ toast('No reports to work on.', 'error'); return; }
+  if(!bulkGate(kind)) return;
+  const plan = kind === 'approve' ? bulkPlanApprove(rows) : bulkPlanEmail(rows);
+  const n = plan.go.length, isA = kind === 'approve';
+  const who = ((state.profile && state.profile.full_name) || 'Admin') + ' (' + accessPositionLabel() + ')';
+  let h = '';
+  if(!n){
+    h += '<p style="margin:0 0 10px;"><b>None of these ' + rows.length + ' reports can be ' + (isA ? 'approved' : 'emailed') + ' right now.</b></p>';
+  } else {
+    h += '<p class="bk-lead"><b>' + bulkWord(n, 'report', 'reports') + '</b> will be ' + (isA ? 'approved' : 'emailed to the client') + '.</p>';
+  }
+  h += '<p class="small-muted" style="margin:0 0 10px;">Covers: ' + escapeHTML(o.scope || 'the reports you selected') + '</p>';
+  if(o.cut) h += '<div class="helper-banner amber">' + icon('alert') + '<div>' + o.total + ' reports match, but one run takes the first ' + BULK_MAX + '. Run it again afterwards for the rest.</div></div>';
+  if(n){
+    if(isA){
+      h += '<ul class="bk-points"><li>Approving does <b>not</b> email anyone. Emailing is a separate step.</li>' +
+        '<li>Each report is recorded as approved by <b>' + escapeHTML(who) + '</b>, today, and its PDF is rebuilt with that name. This takes ' + bulkMinutes(n, 5) + '.</li></ul>';
+    } else {
+      h += '<ul class="bk-points"><li>Each client gets their <b>own email</b> with their PDF, from <b>' + escapeHTML(companyMail() || 'the company mailbox') + '</b>. Cc addresses on the report are included.</li>' +
+        '<li>Emails <b>cannot be unsent</b>. A report that is already emailed is never sent again here. It takes ' + bulkMinutes(n, 4) + '.</li></ul>';
+      const seen = {}, dup = [];
+      plan.go.forEach(function(r){ r._to.toLowerCase().split(/,\s*/).forEach(function(a){ seen[a] = (seen[a] || 0) + 1; }); });
+      Object.keys(seen).forEach(function(a){ if(seen[a] > 1) dup.push(a + ' (' + seen[a] + ')'); });
+      if(dup.length) h += '<p class="small-muted" style="margin:0 0 10px;">' + bulkWord(dup.length, 'address', 'addresses') + ' will get more than one email, one per report: ' + escapeHTML(dup.slice(0, 5).join(', ')) + (dup.length > 5 ? ', ...' : '') + '.</p>';
+      if(n > 100) h += '<div class="helper-banner amber">' + icon('alert') + '<div>That is a lot of emails. A mailbox usually has a daily sending limit. If sending stops partway, the unsent reports stay <b>Approved</b> and you can send them later.</div></div>';
+    }
+    h += '<details class="bk-fold"><summary>See the ' + bulkWord(n, 'report', 'reports') + '</summary>' +
+      bulkListHTML(plan.go, isA ? null : function(r){ return escapeHTML(r._to) + (r._cc ? ' <i>Cc ' + escapeHTML(r._cc) + '</i>' : ''); }) + '</details>';
+  }
+  if(plan.skip.length){
+    h += '<details class="bk-fold bk-fold-skip"' + (n ? '' : ' open') + '><summary>' + bulkWord(plan.skip.length, 'report', 'reports') + ' will be skipped</summary>' +
+      '<p class="small-muted" style="margin:6px 0;">' + bulkGroupSkips(plan.skip) + '</p>' +
+      bulkListHTML(plan.skip, function(it){ return escapeHTML(it.why); }) + '</details>';
+  }
+  if(plan.fix.length){
+    h += '<div class="helper-banner amber">' + icon('info') + '<div>' + bulkWord(plan.fix.length, 'report was', 'reports were') + ' already emailed from this phone, but the list was not updated.' +
+      ' <button type="button" class="bk-link" id="bkFix">Mark ' + (plan.fix.length === 1 ? 'it' : 'them') + ' as emailed (no email is sent)</button></div></div>';
+  }
+  if(rows.length > 0) h += '<p style="margin:6px 0 12px;"><button type="button" class="bk-link" id="bkPlanCsv">Download this list (spreadsheet)</button></p>';
+  if(n && !isA){
+    h += '<div class="field" style="margin:0 0 10px;"><label for="bkNote">Personal note for every email (optional)</label><textarea class="input" id="bkNote" rows="2" maxlength="600" placeholder="Leave empty to send the standard email."></textarea></div>';
+    if(companyMail()) h += '<button class="btn btn-secondary btn-block" id="bkTest" type="button" style="margin-bottom:6px;">' + icon('mail') + ' Send me a test copy first</button>' +
+      '<p class="small-muted" style="margin:0 0 12px;">Sends the first email of this list, marked [TEST], to <b>' + escapeHTML(companyMail()) + '</b> only. Nothing is marked as emailed.</p>';
+  }
+  if(n){
+    h += '<label class="check-row" id="bkOkRow" style="margin:6px 0 12px;"><input type="checkbox" id="bkOk"><span>' + (isA ? 'I have checked these reports and I approve them.' : 'I have checked the list and I want these emails sent.') + '</span></label>';
+    h += '<div class="bk-actions"><button class="btn btn-secondary" id="bkCancel" type="button">Cancel</button><button class="btn btn-primary" id="bkGo" type="button" disabled>' + (isA ? 'Approve ' : 'Send ') + bulkWord(n, isA ? 'report' : 'email', isA ? 'reports' : 'emails') + '</button></div>';
+  } else {
+    h += '<button class="btn btn-secondary btn-block" id="bkCancel" type="button">Close</button>';
+  }
+  const body = openModal(h, { title: isA ? 'Approve reports' : 'Email reports' });
+  const q = function(id){ return qs('#' + id, body); };
+  q('bkCancel').addEventListener('click', closeModal);
+  const csvBtn = q('bkPlanCsv');
+  if(csvBtn) csvBtn.addEventListener('click', function(){
+    const lines = [];
+    plan.go.forEach(function(r){ lines.push([isA ? 'Will be approved' : 'Will be emailed', bulkNo(r), bulkWho(r), HIST_TYPE_LABEL[r.type] || r.type || '', r.service_date || '', isA ? (r.client || {}).email || '' : r._to, isA ? '' : r._cc, '']); });
+    plan.skip.forEach(function(s){ const r = s.r; lines.push(['Skipped', bulkNo(r), bulkWho(r), HIST_TYPE_LABEL[r.type] || r.type || '', r.service_date || '', (r.client || {}).email || '', (r.client || {}).ccEmail || '', s.why]); });
+    bulkCsvDownload((isA ? 'Approve list ' : 'Email list ') + bulkStamp() + '.csv', ['What happens', 'Report no.', 'Client', 'Type', 'Service date', 'To', 'Cc', 'Note'], lines);
+  });
+  const fixBtn = q('bkFix');
+  if(fixBtn) fixBtn.addEventListener('click', async function(){
+    fixBtn.disabled = true; let ok = 0;
+    for(let i = 0; i < plan.fix.length; i++){ try{ await updateReport(plan.fix[i].r.id, { email_status: 'sent' }); ok++; }catch(e){ console.error('Could not mark as emailed', e); } }
+    fixBtn.textContent = ok + ' of ' + plan.fix.length + ' marked as emailed.';
+    loadHomeStats._c = null;
+  });
+  if(!n) return;
+  const ok = q('bkOk'), go = q('bkGo'), cancel = q('bkCancel'), okRow = q('bkOkRow');
+  ok.addEventListener('change', function(){ go.disabled = !ok.checked; okRow.classList.toggle('is-on', ok.checked); });
+  const noteEl = q('bkNote');
+  const noteText = function(){ return noteEl ? noteEl.value.trim().slice(0, 600) : ''; };
+  const test = q('bkTest');
+  if(test) test.addEventListener('click', async function(){
+    const label = test.innerHTML; test.disabled = true; test.textContent = 'Sending test...';
+    try{
+      const row = await getReportById(plan.go[0].id);
+      if(!row) throw new Error('The first report could not be opened.');
+      const d = rowToDraftShape(row), pdf = d.pdfPath ? await fetchStoredPdf(d.pdfPath) : null;
+      emailNoteState = { key: emailNoteKey(d), text: noteText() };
+      await callMailer(d, pdf, { mode: 'send', to: companyMail(), cc: '', subject: '[TEST] ' + approvalEmailContent(d).subject });
+      toast('Test email sent to ' + companyMail() + '. Check it, then come back and press Send.', 'success');
+    }catch(err){ console.error('Bulk test copy failed', err); toast(bulkErr(err), 'error'); }
+    emailNoteState = { key: '', text: '' };
+    test.innerHTML = label; test.disabled = false;
+  });
+  go.addEventListener('click', async function(){
+    if(!ok.checked) return;
+    const note = noteText();
+    cancel.textContent = 'Cancel';
+    if(noteEl) noteEl.disabled = true;
+    if(!(await sendCountdown(go, cancel, 5))){ if(noteEl) noteEl.disabled = false; go.disabled = !ok.checked; return; }   // 5 seconds to undo
+    go.disabled = true; ok.disabled = true;
+    bulkExecute(kind, plan.go, { scope: o.scope, note: note });
+  });
+}
+
+/* ============================================================
+   THE RUN: one report at a time, with a progress window, a Stop button and a list of results
+   ============================================================ */
+async function bulkStepApprove(r){
+  const row = await getReportById(r.id);
+  if(!row) return { s: 'failed', sys: true, why: 'The report could not be opened (no connection, or it was deleted).' };
+  const st = bulkStatus(row);
+  if(st !== 'draft') return { s: 'skipped', why: st === 'sent' ? 'Already approved and emailed.' : 'Already approved (someone did it just now).' };
+  if(!String((row.client || {}).email || '').trim()) return { s: 'skipped', why: 'No client email on the report.' };
+  const so = Object.assign({}, row.sign_off || {}, { approvedAt: new Date().toISOString(), approvedBy: (state.profile && state.profile.full_name) || 'Admin', approvedByPosition: accessPositionLabel() });
+  let nameSaved = true, upd = await sb.from('reports').update({ email_status: 'manual', sign_off: so }).eq('id', row.id).eq('email_status', 'draft').select('id');
+  if(upd.error){   // as the Approve button does: approve without the name rather than not at all
+    console.error('Approving with the name failed', upd.error);
+    nameSaved = false;
+    upd = await sb.from('reports').update({ email_status: 'manual' }).eq('id', row.id).eq('email_status', 'draft').select('id');
+    if(upd.error) return { s: 'failed', sys: true, why: bulkErr(upd.error) };
+  }
+  if(!upd.data || !upd.data.length) return { s: 'skipped', why: 'Someone changed this report just now, so nothing was changed.' };
+  if(!nameSaved) return { s: 'done', warn: 'Approved, but your name could not be saved on it, so its PDF was not updated.', pdf: false };
+  try{
+    const p = await refreshStoredPdfWithApprover(row.id);
+    if(!p) return { s: 'done', warn: 'Approved, but there was no PDF to update with your name.', pdf: false };
+  }catch(e){
+    console.error('PDF refresh failed', e);
+    return { s: 'done', warn: 'Approved, but its PDF could not be updated with your name (' + bulkErr(e) + ').', pdf: false };
+  }
+  return { s: 'done' };
+}
+async function bulkStepPdf(r){
+  try{
+    const p = await refreshStoredPdfWithApprover(r.id);
+    return p ? { s: 'done' } : { s: 'failed', why: 'There is no PDF, or the approver is not recorded on this report.' };
+  }catch(e){ return { s: 'failed', sys: true, why: bulkErr(e) }; }
+}
+async function bulkStepEmail(r, ctx){
+  const row = await getReportById(r.id);
+  if(!row) return { s: 'failed', sys: true, why: 'The report could not be opened (no connection, or it was deleted).' };
+  const st = bulkStatus(row);
+  if(st === 'sent') return { s: 'skipped', why: 'Already emailed (someone emailed it just now).' };
+  if(st !== 'manual') return { s: 'skipped', why: 'Not approved.' };
+  if(sentLogFor(row.id)) return { s: 'skipped', why: 'This phone already emailed it earlier.' };
+  const d = rowToDraftShape(row), to = normalizeEmailList((d.client || {}).email);
+  if(!emailListOk(to)) return { s: 'skipped', why: 'The client email is missing or not valid.' };
+  const cc = bulkCcOf(row, to);
+  if(String(to).toLowerCase() !== String(r._to || '').toLowerCase() || String(cc).toLowerCase() !== String(r._cc || '').toLowerCase()){
+    return { s: 'skipped', why: 'The email address on the report changed after you checked the list. Send it from its own page.' };
+  }
+  let pdf = d.pdfPath ? await fetchStoredPdf(d.pdfPath) : null;
+  if(!pdf && d.pdfPath){ await bulkSleep(800); pdf = await fetchStoredPdf(d.pdfPath); }
+  if(!pdf) return { s: 'failed', sys: true, why: 'The PDF could not be downloaded (no connection, or the file is missing). Nothing was sent.' };
+  emailNoteState = { key: emailNoteKey(d), text: ctx.note || '' };
+  bulkUnsureSet(row.id, 'sending');   // if the page is closed right now, the next run knows this one may have gone out
+  try{
+    await callMailer(d, pdf, { mode: 'send', to: to, cc: cc });
+  }catch(err){
+    emailNoteState = { key: '', text: '' };
+    const msg = bulkErr(err), unsure = /Could not reach the email sender|did not answer correctly|did not confirm the send/i.test(msg);
+    if(unsure) return { s: 'unsure', sys: true, to: to, cc: cc, why: msg };
+    bulkUnsureClear(row.id);   // the sender answered "no": nothing went out
+    return { s: 'failed', sys: true, to: to, cc: cc, why: msg };
+  }
+  emailNoteState = { key: '', text: '' };
+  try{ rememberSent(d, to, cc); }catch(e){}
+  bulkUnsureClear(row.id);
+  let marked = false;
+  for(let a = 0; a < 3 && !marked; a++){
+    try{ await updateReport(row.id, { email_status: 'sent' }); marked = true; }
+    catch(e){ console.error('Could not mark as emailed', e); if(a < 2) await bulkSleep(700 * (a + 1)); }
+  }
+  return marked ? { s: 'done', to: to, cc: cc } : { s: 'done', to: to, cc: cc, warn: 'Emailed, but the list could not be updated. It will not be sent again from this phone.' };
+}
+const BULK_TITLES = { approve: 'Approving reports', email: 'Emailing reports', pdf: 'Updating PDFs' };
+async function bulkExecute(kind, items, o){
+  o = o || {};
+  if(__bulk.busy || bulkLockTaken()){ toast('A bulk run is already going on.', 'error'); return; }
+  if(!items.length) return;
+  __bulk.busy = true; bulkLockBeat();
+  const total = items.length, ctl = { stop: false };
+  const res = { kind: kind, startedAt: new Date(), done: [], skipped: [], failed: [], unsure: [], warned: [], left: [], paused: '', stopped: false, rows: [] };
+  const warnLeave = function(e){ e.preventDefault(); e.returnValue = ''; return ''; };
+  let wake = null, row = 0, streak = 0;
+  try{
+    const body = openModal('<div class="bk-run" role="status" aria-live="polite">' +
+      '<div class="bk-bigcount"><b id="bkN">0</b> of ' + total + '</div>' +
+      '<div class="bk-barwrap"><div class="bk-barfill" id="bkFill"></div></div>' +
+      '<p class="bk-now" id="bkNow">Starting...</p>' +
+      '<div class="bk-tally"><span id="bkTDone">0 done</span><span id="bkTSkip">0 skipped</span><span id="bkTFail">0 failed</span></div>' +
+      '<ul class="bk-log" id="bkLog"></ul>' +
+      '<p class="small-muted" style="margin:10px 0;">Keep this window open until it finishes. Reports already done stay done if you stop.</p>' +
+      '<button type="button" class="btn btn-secondary btn-block" id="bkStop">Stop after this one</button></div>', { title: BULK_TITLES[kind] || 'Working' });
+    const ov = qs('#modalOverlay'), xBtn = qs('#modalCloseBtn');
+    if(ov) ov.id = 'bkOverlay';           // no Esc key, no tap outside: the window can only be left with the Stop button
+    if(xBtn) xBtn.style.display = 'none';
+    const q = function(id){ return qs('#' + id, body); };
+    const stopBtn = q('bkStop');
+    stopBtn.addEventListener('click', function(){ ctl.stop = true; stopBtn.disabled = true; stopBtn.textContent = 'Stopping after the report in progress...'; });
+    window.addEventListener('beforeunload', warnLeave);
+    try{ if(navigator.wakeLock && navigator.wakeLock.request) wake = await navigator.wakeLock.request('screen'); }catch(e){ wake = null; }
+    const log = function(cls, text){ const ul = q('bkLog'); if(!ul) return; const li = document.createElement('li'); li.className = cls; li.textContent = text; ul.insertBefore(li, ul.firstChild); while(ul.children.length > 6) ul.removeChild(ul.lastChild); };
+    const tally = function(){
+      const set = function(id, t){ const e = q(id); if(e) e.textContent = t; };
+      const n = res.done.length + res.skipped.length + res.failed.length + res.unsure.length;
+      set('bkN', String(n)); set('bkTDone', res.done.length + ' done'); set('bkTSkip', res.skipped.length + ' skipped'); set('bkTFail', (res.failed.length + res.unsure.length) + ' failed');
+      const f = q('bkFill'); if(f) f.style.width = Math.round(100 * n / total) + '%';
+    };
+    for(; row < total; row++){
+      if(ctl.stop){ res.stopped = true; break; }
+      if(!document.body.contains(stopBtn)){ res.stopped = true; res.paused = 'The window was closed, so the run stopped.'; break; }
+      const r = items[row]; bulkLockBeat();
+      const now = q('bkNow'); if(now) now.textContent = 'Now: ' + bulkNo(r) + ' - ' + bulkWho(r);
+      let out;
+      try{ out = kind === 'approve' ? await bulkStepApprove(r) : kind === 'pdf' ? await bulkStepPdf(r) : await bulkStepEmail(r, o); }
+      catch(e){ console.error('Bulk step failed', e); out = { s: 'failed', sys: true, why: bulkErr(e) }; }
+      bulkLockBeat();
+      const rec = { r: r, s: out.s, why: out.why || '', warn: out.warn || '', to: out.to || '', cc: out.cc || '', at: new Date() };
+      res.rows.push(rec);
+      if(out.s === 'done'){ res.done.push(rec); if(out.warn) res.warned.push(rec); log('ok', bulkNo(r) + (out.warn ? ' - done, with a note' : ' - done')); streak = 0; }
+      else if(out.s === 'skipped'){ res.skipped.push(rec); log('skip', bulkNo(r) + ' - skipped'); }
+      else if(out.s === 'unsure'){ res.unsure.push(rec); log('bad', bulkNo(r) + ' - not confirmed'); }
+      else { res.failed.push(rec); log('bad', bulkNo(r) + ' - failed'); }
+      if(out.sys && (out.s === 'failed' || out.s === 'unsure')) streak++;
+      tally();
+      if(streak >= BULK_FAILS_IN_A_ROW){ res.paused = BULK_FAILS_IN_A_ROW + ' failures in a row, so the run paused. This usually means the connection dropped or the mailbox hit its sending limit. Try again later.'; row++; break; }
+      if(kind === 'email' && out.s === 'done' && row < total - 1 && !ctl.stop) await bulkSleep(BULK_GAP_MS);
+    }
+  }catch(e){
+    console.error('Bulk run stopped unexpectedly', e);
+    res.paused = 'The run stopped unexpectedly (' + bulkErr(e) + '). What was already done stays done.';
+  } finally {
+    res.left = items.slice(row);
+    emailNoteState = { key: '', text: '' };
+    window.removeEventListener('beforeunload', warnLeave);
+    try{ if(wake) await wake.release(); }catch(e){}
+    bulkLockFree(); __bulk.busy = false;
+    loadHomeStats._c = null;
+    const ov2 = qs('#bkOverlay'); if(ov2) ov2.id = 'modalOverlay';
+    const x2 = qs('#modalCloseBtn'); if(x2) x2.style.display = '';
+  }
+  bulkAfter();   // the list behind the results shows the new statuses
+  bulkShowResults(kind, res, o);
+}
+function bulkAfter(){
+  __bulk.on = false; __bulk.picked = {}; __bulk.token++;
+  removeFooterBar();
+  if(state.screen === 'history' && qs('#histListWrap') && __bulk.reload) { bulkSyncHeaderBtn(); __bulk.reload(); }
+}
+function bulkShowResults(kind, res, o){
+  const isA = kind === 'approve', isE = kind === 'email', isP = kind === 'pdf';
+  const nDone = res.done.length, nSkip = res.skipped.length, nFail = res.failed.length, nUns = res.unsure.length, nLeft = res.left.length;
+  const verb = isA ? 'approved' : isE ? 'emailed' : 'updated';
+  let h = '<p class="bk-lead"><b>' + (res.stopped || res.paused ? 'Stopped. ' : 'Finished. ') + '</b>' + bulkWord(nDone, 'report', 'reports') + ' ' + verb + (nSkip ? ', ' + nSkip + ' skipped' : '') + (nFail + nUns ? ', ' + (nFail + nUns) + ' failed' : '') + (nLeft ? ', ' + nLeft + ' not started' : '') + '.</p>';
+  if(res.paused) h += '<div class="helper-banner amber">' + icon('alert') + '<div>' + escapeHTML(res.paused) + '</div></div>';
+  if(nUns) h += '<div class="helper-banner amber">' + icon('alert') + '<div><b>' + bulkWord(nUns, 'email is', 'emails are') + ' not confirmed.</b> The sender did not answer, so the email may or may not have gone out. Check your company Sent mail before sending ' + (nUns === 1 ? 'it' : 'them') + ' again. They were not marked as emailed and bulk email will skip ' + (nUns === 1 ? 'it' : 'them') + ' until you send from the report’s own page.</div></div>';
+  const group = function(title, list, cls, open, extra){
+    if(!list.length) return '';
+    return '<details class="bk-fold ' + cls + '"' + (open ? ' open' : '') + '><summary>' + escapeHTML(title) + ' (' + list.length + ')</summary>' +
+      bulkListHTML(list, function(it){ return escapeHTML(extra(it)); }) + '</details>';
+  };
+  h += group('Failed', res.failed, 'bk-fold-bad', true, function(it){ return it.why; });
+  h += group('Not confirmed', res.unsure, 'bk-fold-bad', true, function(it){ return it.why; });
+  h += group('Done, with a note', res.warned, 'bk-fold-skip', true, function(it){ return it.warn; });
+  h += group('Skipped', res.skipped, 'bk-fold-skip', false, function(it){ return it.why; });
+  h += group('Done', res.done, '', false, function(it){ return it.to ? it.to : ''; });
+  h += group('Not started', res.left.map(function(r){ return { r: r }; }), '', false, function(){ return ''; });
+  const retry = res.failed.map(function(x){ return x.r; });
+  const pdfFix = isA ? res.warned.filter(function(x){ return /PDF could not be updated/.test(x.warn); }).map(function(x){ return x.r; }) : [];
+  const canEmailNext = isA && bulkCanEmail() && nDone > 0;
+  h += '<div class="bk-actions" style="flex-direction:column;margin-top:12px;">';
+  if(res.left.length) h += '<button type="button" class="btn btn-primary btn-block" id="bkMore">Continue with the ' + res.left.length + ' not started</button>';
+  if(retry.length) h += '<button type="button" class="btn btn-secondary btn-block" id="bkRetry">Try the ' + retry.length + ' failed again</button>';
+  if(pdfFix.length) h += '<button type="button" class="btn btn-secondary btn-block" id="bkPdf">Update the ' + pdfFix.length + ' PDFs again</button>';
+  if(canEmailNext) h += '<button type="button" class="btn btn-secondary btn-block" id="bkNext">' + icon('mail') + ' Email the approved reports now...</button>';
+  h += '<button type="button" class="btn btn-secondary btn-block" id="bkLogCsv">Download the log (spreadsheet)</button>' +
+    '<button type="button" class="btn ' + (retry.length || res.left.length ? 'btn-secondary' : 'btn-primary') + ' btn-block" id="bkClose">Close</button></div>';
+  const body = openModal(h, { title: (isA ? 'Approve' : isE ? 'Email' : 'PDF update') + ' results' });
+  const q = function(id){ return qs('#' + id, body); };
+  const on = function(id, fn){ const b = q(id); if(b) b.addEventListener('click', fn); };
+  on('bkClose', function(){ closeModal(); });
+  on('bkLogCsv', function(){
+    const lines = res.rows.map(function(x){
+      const r = x.r, label = { done: 'Done', skipped: 'Skipped', failed: 'Failed', unsure: 'Not confirmed' }[x.s] || x.s;
+      return [x.at.toLocaleString('en-PH'), isA ? 'Approve' : isE ? 'Email' : 'PDF update', label, bulkNo(r), bulkWho(r), HIST_TYPE_LABEL[r.type] || r.type || '', r.service_date || '', x.to, x.cc, (x.why || x.warn || '')];
+    });
+    res.left.forEach(function(r){ lines.push(['', isA ? 'Approve' : isE ? 'Email' : 'PDF update', 'Not started', bulkNo(r), bulkWho(r), HIST_TYPE_LABEL[r.type] || r.type || '', r.service_date || '', '', '', '']); });
+    bulkCsvDownload((isA ? 'Approve log ' : isE ? 'Email log ' : 'PDF log ') + bulkStamp() + '.csv', ['Time', 'Action', 'Result', 'Report no.', 'Client', 'Type', 'Service date', 'To', 'Cc', 'Note'], lines);
+  });
+  on('bkMore', function(){ bulkOpenConfirm(kind, res.left.map(function(r){ return r; }), { scope: o.scope || 'the reports not started' }); });
+  on('bkRetry', function(){ bulkOpenConfirm(kind, retry, { scope: 'the reports that failed' }); });
+  on('bkPdf', function(){ bulkExecute('pdf', pdfFix, o); });
+  on('bkNext', function(){
+    // the reports just approved, read again so their status and addresses are current
+    const ids = res.done.map(function(x){ return x.r.id; });
+    const b = q('bkNext'); if(b){ b.disabled = true; b.textContent = 'Opening the list...'; }
+    (async function(){
+      try{
+        const rows = [];
+        for(let i = 0; i < ids.length; i += 100){
+          const { data, error } = await sb.from('reports').select(BULK_COLS).in('id', ids.slice(i, i + 100));
+          if(error) throw error;
+          (data || []).forEach(function(r){ rows.push(r); });
+        }
+        bulkOpenConfirm('email', rows, { scope: 'the reports you just approved' });
+      }catch(e){ console.error('Could not read the approved reports', e); toast('Could not open the list: ' + bulkErr(e), 'error'); if(b){ b.disabled = false; b.textContent = 'Email the approved reports now...'; } }
+    })();
+  });
 }
 ;
 /* ============================================================
@@ -12144,8 +12775,8 @@ function quickSpecFor(d, section, label){
     if(label === 'Phone') return one(F('Phone', function(x){ return x.client.phone; }, function(x, v){ x.client.phone = v; }));
     if(label === 'Nature of business') return one(F('Nature of business', function(x){ return x.client.natureOfBusiness; }, function(x, v){ x.client.natureOfBusiness = v; }));
     if(label === 'Address') return one(F('Address', function(x){ return x.client.address; }, function(x, v){ x.client.address = v; }, { required: true }));
-    if(label === 'Client email') return one(F('Client email', function(x){ return x.client.email; }, function(x, v){ x.client.email = v; }, { required: true, email: true }));
-    if(label === 'CC email') return one(F('CC email', function(x){ return x.client.ccEmail; }, function(x, v){ x.client.ccEmail = v; }));
+    if(label === 'Client email') return one(F('Client email (one or more)', function(x){ return x.client.email; }, function(x, v){ x.client.email = v; }, { required: true, email: true }));
+    if(label === 'CC email') return one(F('CC email', function(x){ return x.client.ccEmail; }, function(x, v){ x.client.ccEmail = v; }, { email: true }));
     return null;
   }
   if(section === 'service' && t === 'seven11'){
@@ -12197,7 +12828,7 @@ function quickEditOpen(d, spec){
     let ctl;
     if(f.kind === 'textarea') ctl = '<textarea class="input" id="' + id + '" rows="5"' + (f.max ? ' maxlength="' + f.max + '"' : '') + '>' + escapeHTML(v) + '</textarea>';
     else if(f.kind === 'select') ctl = '<select class="input" id="' + id + '"><option value="">Select…</option>' + f.options.map(function(o){ return '<option value="' + escapeHTML(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + escapeHTML(o[1]) + '</option>'; }).join('') + '</select>';
-    else ctl = '<input class="input" id="' + id + '" type="' + (f.kind === 'date' || f.kind === 'time' ? f.kind : (f.email ? 'email' : 'text')) + '" value="' + escapeHTML(v) + '"' + (f.max ? ' maxlength="' + f.max + '"' : '') + '>';
+    else ctl = '<input class="input" id="' + id + '" type="' + (f.kind === 'date' || f.kind === 'time' ? f.kind : 'text') + '"' + (f.email ? ' inputmode="email" autocapitalize="off" spellcheck="false"' : '') + ' value="' + escapeHTML(v) + '"' + (f.max ? ' maxlength="' + f.max + '"' : '') + '>';
     return '<div class="field"><label for="' + id + '">' + escapeHTML(f.label) + '</label>' + ctl + '</div>';
   }).join('') +
     '<p id="qeMsg" class="small-muted" role="status" style="min-height:1.2em;margin:0 0 10px;"></p>' +
@@ -12211,7 +12842,8 @@ function quickEditOpen(d, spec){
     for(let i = 0; i < spec.fields.length; i++){
       const f = spec.fields[i];
       if(f.required && !vals[i]){ msg.style.color = 'var(--danger, #b3261e)'; msg.textContent = f.label + ' cannot be empty.'; qs('#qe_' + i, body).focus(); return; }
-      if(f.email && !validateEmail(vals[i])){ msg.style.color = 'var(--danger, #b3261e)'; msg.textContent = 'Enter a valid email address.'; qs('#qe_' + i, body).focus(); return; }
+      if(f.email){ vals[i] = normalizeEmailList(vals[i]); }
+      if(f.email && (f.required || vals[i]) && !emailListOk(vals[i])){ msg.style.color = 'var(--danger, #b3261e)'; msg.textContent = 'Enter a valid email address. For more than one, separate them with commas.'; qs('#qe_' + i, body).focus(); return; }
     }
     saveBtn.disabled = true; cancelBtn.disabled = true; msg.style.color = ''; msg.textContent = 'Saving… this takes a moment while the PDF is rebuilt.';
     const prevDraft = state.draft, prevType = state.reportType, prevStep = state.step, keepClear = window.clearDraftStorage;
@@ -13962,7 +14594,7 @@ function classifyStoreRows(allRows, existing){
       if(!hit){ problem('Business Unit "' + cellOf(r, 'unit') + '" is not one of ' + SEVEN11_BUSINESS_UNITS.join(', ') + '.'); continue; }
       unit = hit;
     }
-    if(email && !validateEmail(email)){ problem('Client Email "' + email + '" is not a valid email address.'); continue; }
+    if(email && !emailListOk(email)){ problem('Client Email "' + email + '" is not a valid email address (use commas between several).'); continue; }
     if(/^\d+(\.\d+)?e[+-]?\d+$/i.test(cellOf(r, 'phone'))){ problem('Phone looks like Excel changed it (' + cellOf(r, 'phone') + '). Format the column as Text and type it again.'); continue; }
 
     const key = normStoreNo(number), zk = storeNoNoZeros(key);
@@ -14431,7 +15063,7 @@ function openStoreForm(existing, opts){
     qsa('.field.has-error', body).forEach(function(f){ f.classList.remove('has-error'); });
     if(!number){ markFieldError('sf_number', 'Enter the store number.'); return; }
     if(!name){ markFieldError('sf_name', 'Enter the store name.'); return; }
-    if(email && !validateEmail(email)){ markFieldError('sf_email', 'Enter a valid email address, or leave it empty.'); return; }
+    if(email && !emailListOk(email)){ markFieldError('sf_email', 'Enter a valid email address (or several separated by commas), or leave it empty.'); return; }
     busy(true, andAnother ? moreBtn : saveBtn);
     try{
       const taken = await storeWithTimeout(storeNumberTaken(number, isEdit ? existing.id : null), STORE_LOOKUP_TIMEOUT);   // a read: giving up here writes nothing
@@ -16326,7 +16958,7 @@ function mcdoClassifyStoreRows(allRows, existing){
     if(!name){ problem('Store Name is empty.'); continue; }
     if(number.length > 20){ problem('Store Number is too long.'); continue; }
     if(/^\d+(\.\d+)?e[+-]?\d+$/i.test(number)){ problem('Store Number looks like Excel changed it (' + number + '). Format the column as Text and type it again.'); continue; }
-    if(email && !validateEmail(email)){ problem('Client Email "' + email + '" is not a valid email address.'); continue; }
+    if(email && !emailListOk(email)){ problem('Client Email "' + email + '" is not a valid email address (use commas between several).'); continue; }
     if(/^\d+(\.\d+)?e[+-]?\d+$/i.test(cellOf(r, 'phone'))){ problem('Phone looks like Excel changed it (' + cellOf(r, 'phone') + '). Format the column as Text and type it again.'); continue; }
 
     const key = mcdoNormStoreNo(number), zk = mcdoStoreNoNoZeros(key);
@@ -16617,7 +17249,7 @@ function mcdoOpenStoreForm(existing, opts){
     qsa('.field.has-error', body).forEach(function(f){ f.classList.remove('has-error'); });
     if(!number){ markFieldError('sf_number', 'Enter the store number.'); return; }
     if(!name){ markFieldError('sf_name', 'Enter the store name.'); return; }
-    if(email && !validateEmail(email)){ markFieldError('sf_email', 'Enter a valid email address, or leave it empty.'); return; }
+    if(email && !emailListOk(email)){ markFieldError('sf_email', 'Enter a valid email address (or several separated by commas), or leave it empty.'); return; }
     busy(true, andAnother ? moreBtn : saveBtn);
     try{
       const taken = await mcdoStoreWithTimeout(mcdoStoreNumberTaken(number, isEdit ? existing.id : null), STORE_LOOKUP_TIMEOUT);   // a read: giving up here writes nothing
