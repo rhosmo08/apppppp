@@ -8119,9 +8119,15 @@ async function openPdfViewer(getBlob, filename){
     pageLbl.textContent = 'Page ' + cur + ' of ' + total;
   }
   scroll.addEventListener('scroll', updatePageLabel, { passive:true });
-  function fail(text, withOpen){
+  function fail(text, withOpen, detail){
     msg.hidden = false; zoomBox.hidden = true;
     msg.textContent = text;
+    if(detail){
+      const dd = document.createElement('div');
+      dd.style.cssText = 'margin-top:12px;font-size:12px;font-weight:400;opacity:.75;word-break:break-word;max-width:640px;margin-left:auto;margin-right:auto;';
+      dd.textContent = 'Technical detail: ' + detail;
+      msg.appendChild(dd);
+    }
     if(blob){
       dlBtn.disabled = false;
       if(withOpen){
@@ -8155,9 +8161,10 @@ async function openPdfViewer(getBlob, filename){
     updatePageLabel();
   }
   try{
+    lastPdfIssue = '';
     blob = await getBlob();
     if(closed) return;
-    if(!blob){ fail('The PDF could not be found for this report. Please contact an admin.', false); return; }
+    if(!blob){ fail('The PDF could not be opened for this report. Either the file is missing from storage, or this account is not allowed to read it. Please contact an admin.', false, lastPdfIssue); return; }
     dlBtn.disabled = false;
     let lib;
     try{ lib = await sigpdfTimeout(sigpdfLoadEngine(), 40000, 'The PDF viewer took too long to start.'); }
@@ -8203,9 +8210,9 @@ function downloadPdfBlob(blob, d){
   }catch(e){ console.error('Saving the PDF failed', e); return false; }
 }
 async function saveStoredPdf(d){
-  if(!d.pdfPath) return false;
+  if(!d.pdfPath && !d.id) return false;
   try{
-    const blob = await fetchStoredPdf(d.pdfPath);
+    const blob = await resolveReportPdf(d);
     if(!blob) return false;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = reportPdfFilename(d);
@@ -8234,19 +8241,74 @@ function emailErrorText(err){
   return String(t || err || 'unknown error').slice(0, 200);
 }
 /* The PDF that was stored when the report was submitted (the same file the Download PDF button gives). null if it cannot be read. */
-async function fetchStoredPdf(path){
+/* Why the last PDF lookup failed, so the screen can say something real instead of only "contact an admin". */
+let lastPdfIssue = '';
+function pdfIssueText(err){
+  if(!err) return '';
+  const msg = String(err.message || err.error || err.statusText || err || '');
+  const code = err.statusCode || err.status || err.code || '';
+  return (msg + (code ? ' [' + code + ']' : '')).replace(/\s+/g, ' ').slice(0, 160);
+}
+async function fetchStoredPdfExact(path){
   if(!path) return null;
+  const notes = [];
   try{
     const { data, error } = await sb.storage.from('report-media').download(path);
-    if(!error && data) return new Blob([data], { type:'application/pdf' });
-  }catch(e){ console.error('PDF download failed', e); }
+    if(!error && data && data.size > 0) return new Blob([data], { type:'application/pdf' });
+    if(error) notes.push('download: ' + pdfIssueText(error));
+    else notes.push('download: the file is empty');
+  }catch(e){ console.error('PDF download failed', e); notes.push('download: ' + pdfIssueText(e)); }
   try{
-    const url = await getSignedUrl(path, 120);
-    if(url){
-      const res = await fetch(url);
-      if(res.ok) return new Blob([await res.blob()], { type:'application/pdf' });
+    const r = await sb.storage.from('report-media').createSignedUrl(path, 120);
+    if(r.error) notes.push('link: ' + pdfIssueText(r.error));
+    else if(r.data && r.data.signedUrl){
+      const res = await fetch(r.data.signedUrl);
+      if(res.ok){ const b = await res.blob(); if(b.size > 0) return new Blob([b], { type:'application/pdf' }); }
+      notes.push('link: HTTP ' + res.status);
     }
-  }catch(e){ console.error('PDF fetch failed', e); }
+  }catch(e){ console.error('PDF fetch failed', e); notes.push('link: ' + pdfIssueText(e)); }
+  lastPdfIssue = path + ' \u2192 ' + notes.join(' | ');
+  return null;
+}
+/* The PDF exactly as recorded on the report (used for emailing, where nothing but the recorded file may be attached). */
+async function fetchStoredPdf(path){
+  if(!path) return null;
+  lastPdfIssue = '';
+  return fetchStoredPdfExact(path);
+}
+/* The PDF for LOOKING at or downloading. 1) the recorded file; 2) another PDF stored for the same report (report-approved.pdf / report.pdf /
+   any .pdf in its folder), in case the recorded name is out of date; 3) the PDF built again from the saved report itself. */
+async function resolveReportPdf(d){
+  lastPdfIssue = '';
+  let blob = d.pdfPath ? await fetchStoredPdfExact(d.pdfPath) : null;
+  if(blob) return blob;
+  const firstIssue = lastPdfIssue || (d.pdfPath ? '' : 'this report has no PDF file recorded');
+  if(d.id){
+    const folder = 'reports/' + d.id, cands = [folder + '/report-approved.pdf', folder + '/report.pdf'];
+    try{
+      const { data } = await sb.storage.from('report-media').list(folder, { limit: 100 });
+      (data || []).forEach(function(f){ const p = f && f.name && /\.pdf$/i.test(f.name) ? folder + '/' + f.name : ''; if(p && cands.indexOf(p) < 0) cands.push(p); });
+    }catch(e){ console.error('Listing the report folder failed', e); }
+    for(let i = 0; i < cands.length; i++){
+      if(cands[i] === d.pdfPath) continue;
+      blob = await fetchStoredPdfExact(cands[i]);
+      if(blob) return blob;
+    }
+    let rebuildIssue = '';
+    try{
+      const row = await getReportById(d.id);
+      if(!row) rebuildIssue = 'the report itself could not be opened';
+      else{
+        const d2 = await loadReportForEditing(row, null, { forPdf: true });
+        const rebuilt = await buildReportPdfBlob(d2);
+        if(rebuilt && rebuilt.size > 0) return rebuilt;
+        rebuildIssue = 'the rebuilt PDF was empty';
+      }
+    }catch(e){ console.error('Building the PDF again failed', e); rebuildIssue = pdfIssueText(e); }
+    lastPdfIssue = (firstIssue ? firstIssue + ' | ' : '') + 'rebuild: ' + rebuildIssue;
+  } else {
+    lastPdfIssue = firstIssue;
+  }
   return null;
 }
 /* The PDF is also the email attachment, and some mail servers refuse messages over about 10 MB. A report with a lot of photos
@@ -13172,7 +13234,7 @@ async function loadAndRenderDetail(wrap, id){
   }
   const viewBtn = qs('#detailView', wrap);
   if(viewBtn) viewBtn.addEventListener('click', function(){
-    openPdfViewer(async function(){ return d.pdfPath ? await fetchStoredPdf(d.pdfPath) : null; }, reportPdfFilename(d));
+    openPdfViewer(async function(){ return await resolveReportPdf(d); }, reportPdfFilename(d));
   });
   const dlBtn = qs('#detailDownload', wrap);
   if(dlBtn) dlBtn.addEventListener('click', async function(){
@@ -13183,7 +13245,7 @@ async function loadAndRenderDetail(wrap, id){
       const url = await getSignedUrl(d.pdfPath, 300);
       if(url){ window.open(url, '_blank'); ok = true; }
     }
-    if(!ok) toast('The stored PDF couldn\u2019t be found for this report \u2014 contact an admin.', 'error');
+    if(!ok) toast('The PDF could not be opened for this report' + (lastPdfIssue ? ' (' + lastPdfIssue + ')' : '') + '. It is either missing from storage or this account is not allowed to read it \u2014 contact an admin.', 'error', 12000);
     btn.disabled = false; btn.innerHTML = icon('download')+' Download PDF';
   });
   const deleteBtn = qs('#detailDelete', wrap);
