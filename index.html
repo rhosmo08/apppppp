@@ -6,7 +6,7 @@
 <!-- APP VERSION: the update system reads this number. When a NEWER number is deployed, every device that is on an older number is forced to update.
      To release a new version, change ONLY this number (for example 1.0.0 to 2.0.0) and deploy. Keep it as digits and dots.
      The first number is also the label shown next to the company name in the app: 1.x.x shows V1, 2.x.x shows V2, 3.x.x shows V3 (automatic). -->
-<meta name="app-version" content="4.15.2">
+<meta name="app-version" content="4.15.3">
 <title>GEPESTCON CO — Job Reports</title>
 <meta name="theme-color" content="#F6F5F3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -5629,7 +5629,9 @@ async function adminDeleteReport(row){
     (row.photos || []).forEach(function(p){ if(p && p.path) paths.push(p.path); });
     const so = row.sign_off || {};
     ['technicianSigPath','technicianStampPath','clientSigPath','clientStampPath'].forEach(function(k){ if(so[k]) paths.push(so[k]); });
-    for(const folder of ['reports/' + row.id, 'reports/' + row.id + '/photos', 'reports/' + row.id + '/signatures']){
+    const folders = [];
+    Array.from(new Set([reportFolder(row), 'reports/' + row.id])).forEach(function(b){ folders.push(b, b + '/photos', b + '/signatures'); });   // its own folder + the older plain-id one
+    for(const folder of folders){
       const { data } = await sb.storage.from('report-media').list(folder, { limit: 1000 });
       (data || []).forEach(function(f){ if(f && f.id) paths.push(folder + '/' + f.name); });
     }
@@ -5756,6 +5758,35 @@ async function listRecentReports(limit){
   const { data, error } = await rq.order('created_at', { ascending:false }).limit(limit || 3);
   if(error){ console.error('listRecentReports failed', error); throw error; }
   return data;
+}
+
+/* ---- WHERE A REPORT'S FILES LIVE IN SUPABASE STORAGE (bucket report-media) ----
+   A new report gets a folder that reads like the Job Reports list, so a problem can be traced in Supabase by report number or store name:
+       reports/7-ELEVEN-000575-BATO-HIGHWAY-CAMSUR_<report id>/photos/1.jpg      (also  /signatures/...  and  /report.pdf)
+   The report id stays at the END of the folder name on purpose: the database rules read it from there to know whose files these are, and
+   it keeps two reports from ever sharing a folder (7-Eleven and McDonald's both have a 000006, and a number is used again after a delete).
+   A report that already has files keeps the folder it already has (older reports stay at  reports/<report id> ), so nothing saved moves or breaks. */
+const REPORT_FOLDER_TYPE = { private:'PRIVATE', government:'GOVERNMENT', seven11:'7-ELEVEN', mcdo:'MCDONALDS' };
+const REPORT_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function storageSafeText(s, max){
+  let t = String(s == null ? '' : s);
+  try{ t = t.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''); }catch(e){}   // Ñ -> N, é -> e
+  t = t.toUpperCase().replace(/&/g, ' AND ').replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');   // only letters, digits and dashes are safe in a storage path
+  return t.slice(0, max || 40).replace(/-+$/, '');
+}
+function folderOfStoredPath(p){ const m = /^(reports\/[^\/]+)\//.exec(String(p || '')); return m ? m[1] : ''; }
+/* src = a draft (d) or a reports row. Returns e.g. 'reports/7-ELEVEN-000575-BATO-HIGHWAY-CAMSUR_<id>'. A report that already has a stored file keeps that file's folder. */
+function reportFolder(src, type){
+  src = src || {};
+  if(src.storageFolder) return src.storageFolder;
+  const so = src.sign_off || {};
+  const known = [src.pdfPath, src.pdf_path, so.technicianSigPath, so.clientSigPath, so.technicianStampPath, so.clientStampPath].concat((src.photos || []).map(function(p){ return p && p.path; }));
+  for(let i = 0; i < known.length; i++){ const f = folderOfStoredPath(known[i]); if(f) return f; }
+  const id = String(src.id || '');
+  if(!REPORT_ID_SHAPE.test(id)) return 'reports/' + id;   // an id that is not a normal report id: keep the plain folder the database rules already understand
+  const t = type || src.type || '', c = src.client || {};
+  const parts = [REPORT_FOLDER_TYPE[t] || storageSafeText(t, 12), storageSafeText(src.controlDisplay || src.control_display, 20), storageSafeText(c.storeName || c.name, 40)].filter(Boolean);
+  return 'reports/' + (parts.length ? parts.join('-') + '_' : '') + id;
 }
 
 async function uploadFile(path, blob, contentType){
@@ -8192,7 +8223,7 @@ async function refreshStoredPdfWithApprover(reportId){
   if(!row || !row.pdf_path || !row.sign_off || !row.sign_off.approvedBy) return null;
   const d2 = await loadReportForEditing(row, null, { forPdf: true });
   const blob = await buildReportPdfBlob(d2);
-  const newPath = 'reports/' + row.id + '/report-approved.pdf';
+  const newPath = reportFolder(row) + '/report-approved.pdf';
   await uploadFile(newPath, blob, 'application/pdf');
   await updateReport(row.id, { pdf_path: newPath });
   if(row.pdf_path && row.pdf_path !== newPath){
@@ -8284,11 +8315,14 @@ async function resolveReportPdf(d){
   if(blob) return blob;
   const firstIssue = lastPdfIssue || (d.pdfPath ? '' : 'this report has no PDF file recorded');
   if(d.id){
-    const folder = 'reports/' + d.id, cands = [folder + '/report-approved.pdf', folder + '/report.pdf'];
-    try{
-      const { data } = await sb.storage.from('report-media').list(folder, { limit: 100 });
-      (data || []).forEach(function(f){ const p = f && f.name && /\.pdf$/i.test(f.name) ? folder + '/' + f.name : ''; if(p && cands.indexOf(p) < 0) cands.push(p); });
-    }catch(e){ console.error('Listing the report folder failed', e); }
+    const folders = Array.from(new Set([reportFolder(d), 'reports/' + d.id])), cands = [];   // the report's own folder, and the older plain-id one
+    folders.forEach(function(fo){ cands.push(fo + '/report-approved.pdf', fo + '/report.pdf'); });
+    for(const folder of folders){
+      try{
+        const { data } = await sb.storage.from('report-media').list(folder, { limit: 100 });
+        (data || []).forEach(function(f){ const p = f && f.name && /\.pdf$/i.test(f.name) ? folder + '/' + f.name : ''; if(p && cands.indexOf(p) < 0) cands.push(p); });
+      }catch(e){ console.error('Listing the report folder failed', e); }
+    }
     for(let i = 0; i < cands.length; i++){
       if(cands[i] === d.pdfPath) continue;
       blob = await fetchStoredPdfExact(cands[i]);
@@ -10625,10 +10659,10 @@ let lastSubmittedPdfBlobUrl = null;
 let lastSubmittedReport = null;
 
 /* Saves a signature or stamp picture next to the report; PNG keeps transparency, JPEG is smaller. Returns its path (null if there is none). */
-async function uploadSignoffImage(reportId, baseName, dataUrl){
+async function uploadSignoffImage(folder, baseName, dataUrl){
   if(!dataUrl) return null;
   const mime = dataUrlMime(dataUrl) === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-  const path = 'reports/' + reportId + '/signatures/' + baseName + (mime === 'image/jpeg' ? '.jpg' : '.png');
+  const path = folder + '/signatures/' + baseName + (mime === 'image/jpeg' ? '.jpg' : '.png');
   await uploadFile(path, dataURLToBlob(dataUrl), mime);
   return path;
 }
@@ -10675,18 +10709,20 @@ async function sendReportCore(d, type, ctx){
     });
     if(insertErr) throw mcdoDbError(insertErr, type);
     d.id = row.id;
+    d.storageFolder = reportFolder(d, type);   // fixed once, so a resumed or synced send always uses the same folder
     saved(d);   // fix: P1-1 — save id/controlNo the moment they exist, not just at wizard-step boundaries
   }
 
   let pdfBlob = null;
   if(!(frozen && d._finalized)){
+    const folder = d.storageFolder || (d.storageFolder = reportFolder(d, type));
     let up = frozen ? d._uploaded : null;
     if(!up){
       const photoRecords = [];
       for(let i=0;i<d.photos.length;i++){
         const p = d.photos[i];
         if(d.photos.length > 1) status('Uploading photo '+(i+1)+' of '+d.photos.length+'…');
-        const path = 'reports/'+d.id+'/photos/'+(i+1)+'.jpg';
+        const path = folder+'/photos/'+(i+1)+'.jpg';
         await uploadFile(path, dataURLToBlob(p.dataUrl), 'image/jpeg');
         photoRecords.push(p.problemId ? { path: path, caption: p.caption||'', problemId: p.problemId }
           : p.areaKey ? { path: path, caption: p.caption||'', areaKey: p.areaKey, area: p.area||'' } : { path: path, caption: p.caption||'' });
@@ -10695,10 +10731,10 @@ async function sendReportCore(d, type, ctx){
       // Signatures and stamps are optional; each one that was added is saved in its own format.
       up = {
         photoRecords: photoRecords,
-        techSigPath: await uploadSignoffImage(d.id, 'technician', d.signOff.technicianSig),
-        techStampPath: await uploadSignoffImage(d.id, 'technician-stamp', d.signOff.technicianStamp),
-        clientSigPath: await uploadSignoffImage(d.id, 'client', d.signOff.clientSig),
-        clientStampPath: await uploadSignoffImage(d.id, 'client-stamp', d.signOff.clientStamp)
+        techSigPath: await uploadSignoffImage(folder, 'technician', d.signOff.technicianSig),
+        techStampPath: await uploadSignoffImage(folder, 'technician-stamp', d.signOff.technicianStamp),
+        clientSigPath: await uploadSignoffImage(folder, 'client', d.signOff.clientSig),
+        clientStampPath: await uploadSignoffImage(folder, 'client-stamp', d.signOff.clientStamp)
       };
       if(frozen){ d._uploaded = up; saved(d); }
     }
@@ -10708,7 +10744,7 @@ async function sendReportCore(d, type, ctx){
     let pdfPath = d.pdfPath || null;
     if(!pdfPath){
       pdfBlob = await buildReportPdfBlob(d);   // normal size; photos are saved a bit smaller only if the PDF would be too big to email
-      pdfPath = 'reports/'+d.id+'/report.pdf';
+      pdfPath = folder+'/report.pdf';
       await uploadFile(pdfPath, pdfBlob, 'application/pdf');
       d.pdfPath = pdfPath;
       if(frozen) saved(d);
@@ -11535,21 +11571,22 @@ async function saveEditedReport(){
       toast('This report was approved in the meantime, so it can no longer be edited. Your changes were not saved.', 'error');
       idle(); return;
     }
+    const folder = reportFolder(d, type);   // an edited report keeps the folder its files are already in
     const photoRecords = [];
     for(let i = 0; i < d.photos.length; i++){
       const p = d.photos[i];
       if(btn && d.photos.length > 1) btn.innerHTML = 'Saving photo ' + (i + 1) + ' of ' + d.photos.length + '\u2026';
-      const path = 'reports/' + d.id + '/photos/' + (i + 1) + '.jpg';
+      const path = folder + '/photos/' + (i + 1) + '.jpg';
       await uploadFile(path, dataURLToBlob(p.dataUrl), 'image/jpeg');
       photoRecords.push(p.problemId ? { path: path, caption: p.caption || '', problemId: p.problemId }
         : p.areaKey ? { path: path, caption: p.caption || '', areaKey: p.areaKey, area: p.area || '' } : { path: path, caption: p.caption || '' });
     }
     if(btn) btn.innerHTML = 'Saving\u2026';
-    const techSigPath = await uploadSignoffImage(d.id, 'technician', d.signOff.technicianSig);
-    const techStampPath = await uploadSignoffImage(d.id, 'technician-stamp', d.signOff.technicianStamp);
-    const clientSigPath = await uploadSignoffImage(d.id, 'client', d.signOff.clientSig);
-    const clientStampPath = await uploadSignoffImage(d.id, 'client-stamp', d.signOff.clientStamp);
-    const pdfPath = 'reports/' + d.id + '/report.pdf';
+    const techSigPath = await uploadSignoffImage(folder, 'technician', d.signOff.technicianSig);
+    const techStampPath = await uploadSignoffImage(folder, 'technician-stamp', d.signOff.technicianStamp);
+    const clientSigPath = await uploadSignoffImage(folder, 'client', d.signOff.clientSig);
+    const clientStampPath = await uploadSignoffImage(folder, 'client-stamp', d.signOff.clientStamp);
+    const pdfPath = folder + '/report.pdf';
     const pdfBlob = await buildReportPdfBlob(d);
     await uploadFile(pdfPath, pdfBlob, 'application/pdf');
 
@@ -20149,13 +20186,16 @@ const EDIT_RULES_SQL = [
   "end;",
   "$$;",
   "",
-  "-- 4) The same question for a stored file. The app keeps them at  reports/<report id>/...  (photos, signatures, PDF).",
+  "-- 4) The same question for a stored file. The app keeps them at  reports/<report id>/...  or, for newer reports,  reports/<NUMBER-AND-NAME>_<report id>/...  (photos, signatures, PDF).",
   "create or replace function public.app_can_edit_report_file(p_name text)",
   "returns boolean language sql stable security definer set search_path = public as $$",
   "  select coalesce(",
   "    split_part(p_name, '/', 1) = 'reports'",
   "    and split_part(p_name, '/', 3) <> ''",
-  "    and public.app_can_edit_report(split_part(p_name, '/', 2)),",
+  "    and public.app_can_edit_report(",
+  "      case when split_part(p_name, '/', 2) ~* '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'",
+  "           then right(split_part(p_name, '/', 2), 36)",
+  "           else split_part(p_name, '/', 2) end),",
   "    false);",
   "$$;",
   "",
