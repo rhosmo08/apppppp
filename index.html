@@ -6,7 +6,7 @@
 <!-- APP VERSION: the update system reads this number. When a NEWER number is deployed, every device that is on an older number is forced to update.
      To release a new version, change ONLY this number (for example 1.0.0 to 2.0.0) and deploy. Keep it as digits and dots.
      The first number is also the label shown next to the company name in the app: 1.x.x shows V1, 2.x.x shows V2, 3.x.x shows V3 (automatic). -->
-<meta name="app-version" content="4.15.3">
+<meta name="app-version" content="4.15.5">
 <title>GEPESTCON CO — Job Reports</title>
 <meta name="theme-color" content="#F6F5F3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -4766,7 +4766,14 @@ function saveArea(code){
   try{ if(code) sessionStorage.setItem(AREA_KEY, code); else sessionStorage.removeItem(AREA_KEY); }catch(e){}
 }
 /* an area phone is signed in anonymously; everyone with an email and password is Main Office */
-function isAreaSession(){ const u = state.session && state.session.user; return !!(u && u.is_anonymous); }
+function isAreaSession(){
+  const u = state.session && state.session.user;
+  if(u) return !!u.is_anonymous;
+  /* No login object at this moment (a late "no login yet" notice from the sign-in library can clear it while the phone is already open on
+     its saved login), but the phone is open on an area: it is still an area phone, never Main Office. */
+  if(state.profile && readArea()){ const st = readStoredLogin(); return !!(st && st.anon); }
+  return false;
+}
 function areaSessionInfo(){ return isAreaSession() ? areaInfo(readArea()) : null; }
 function currentAreaCode(){ return isAreaSession() ? readArea() : (state.profile ? 'MAIN' : null); }
 function areaPickerVisible(){
@@ -4822,6 +4829,7 @@ function renderAreaScreen(){
   }
   const ended = sessionEndedNoticeHTML();   // "Your 2-hour session has ended ..."
   if(ended) qs('#areaAlert', wrap).insertAdjacentHTML('afterbegin', ended);
+  qs('#areaAlert', wrap).insertAdjacentHTML('beforeend', '<div id="areaWaitingNote">' + areaWaitingNoteHTML() + '</div>');   // reports waiting on this phone are shown here too
   qsa('.area-tile', wrap).forEach(function(b){ b.addEventListener('click', function(){ areaConfirm(b.dataset.area); }); });
   qs('#areaMainBtn', wrap).addEventListener('click', function(){ authMode = 'signin'; showAuthScreen(); });
   return wrap;
@@ -4908,7 +4916,7 @@ function areaLeaveToPicker(){
 }
 
 /* ============================================================
-   SESSIONS  (every sign-in lasts 2 hours)
+   SESSIONS  (THE 2-HOUR LIMIT IS SWITCHED OFF: see SESSION_LIMIT_ON below. The text that follows says what happens while it is ON.)
    A session starts when the person picks their area (area phones) or signs in with a password (Main Office) and ends 2 hours later,
    whatever they are doing (using the app does not extend it). Then:
      - a report that is being sent right now is allowed to finish first (a send is never cut off half-way);
@@ -4922,6 +4930,10 @@ function areaLeaveToPicker(){
    The start time is kept on the phone. If the phone's clock is turned back, the session is counted from that moment instead.
    ============================================================ */
 const SESSION_KEY = 'gepestcon_session_v1', SESSION_ENDED_KEY = 'gepestcon_session_ended_v1';
+/* THE 2-HOUR LIMIT IS OFF: nobody is signed out or sent back to the area screen because of time, and no "session ends" reminder is shown.
+   A person stays signed in until they sign out or change area themselves. To bring the limit back, change the next line to:
+   const SESSION_LIMIT_ON = true;     (a test that sets window.GEPESTCON_SESSION_MS still gets the limit, so such tests keep working) */
+const SESSION_LIMIT_ON = !!window.GEPESTCON_SESSION_MS;
 const SESSION_MS = window.GEPESTCON_SESSION_MS || 2 * 60 * 60 * 1000;   // (the window values are only for tests)
 const SESSION_WARN_MS = window.GEPESTCON_SESSION_WARN_MS || [5 * 60 * 1000, 60 * 1000];
 const SESSION_CHECK_MS = window.GEPESTCON_SESSION_CHECK_MS || 15000;
@@ -4942,6 +4954,7 @@ function sessionBegin(kind, uid){
 function sessionEnd(){ sessionWrite(null); sessionCtl.warned = {}; }
 /* milliseconds left; a clock that was turned back never stretches the session */
 function sessionLeft(rec){
+  if(!SESSION_LIMIT_ON) return Infinity;   // no time limit: nothing ever runs out and no reminder is shown
   const now = Date.now();
   if(now < rec.t0 - 60000){ rec.t0 = now; sessionWrite(rec); }
   return rec.t0 + SESSION_MS - now;
@@ -4982,6 +4995,7 @@ function sessionStart(){
 }
 /* "Ends at 3:42 PM" for the Profile screen */
 function sessionInfoText(){
+  if(!SESSION_LIMIT_ON) return 'No time limit. You stay signed in until you sign out or change area.';
   const rec = sessionRead();
   if(!rec) return 'Every sign-in lasts 2 hours.';
   return 'Ends at ' + new Date(rec.t0 + SESSION_MS).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) + '. Every sign-in lasts 2 hours.';
@@ -4989,6 +5003,7 @@ function sessionInfoText(){
 function sessionMarkEnded(kind, n){ try{ sessionStorage.setItem(SESSION_ENDED_KEY, JSON.stringify({ kind: kind, n: n || 0 })); }catch(e){} }
 /* the note shown on the area screen after a session ended ('' when there is none) */
 function sessionEndedNoticeHTML(){
+  if(!SESSION_LIMIT_ON) return '';
   let v = null;
   try{ v = JSON.parse(sessionStorage.getItem(SESSION_ENDED_KEY) || 'null'); }catch(e){}
   if(!v) return '';
@@ -5603,6 +5618,23 @@ async function insertReport(payload){
 async function updateReport(id, patch){
   const { error } = await sb.from('reports').update(patch).eq('id', id);
   if(error) throw error;
+}
+/* Used when a report is sent: a "no row changed" answer is a failure, never a success (the phone's copy is deleted after a success). */
+async function updateReportConfirmed(id, patch){
+  const { data, error } = await sb.from('reports').update(patch).eq('id', id).select('id');
+  if(error) throw error;
+  if(data && data.length) return;
+  const chk = await sb.from('reports').select('id, pdf_path').eq('id', id).limit(1);   // nothing came back: look at the row itself before deciding
+  if(chk.error) throw chk.error;
+  const row = chk.data && chk.data[0];
+  if(row && patch.pdf_path && row.pdf_path === patch.pdf_path) return;   // it was saved all the same
+  throw new Error('The office server did not accept the finished report (it could not be changed). It stays saved on this phone.');
+}
+/* The row of a report that was only partly sent earlier, or null when this sign-in cannot see it any more (deleted, or made by an older sign-in). */
+async function reportRowForResume(id){
+  const { data, error } = await sb.from('reports').select('id, pdf_path').eq('id', id).limit(1);
+  if(error) throw error;
+  return (data && data[0]) || null;
 }
 async function getReportById(id){
   const { data, error } = await sb.from('reports').select('*').eq('id', id).single();
@@ -10678,6 +10710,18 @@ async function sendReportCore(d, type, ctx){
   /* fix: P1-1, see build prompt — idempotent/resumable submission.
      If d.id is already set, a prior attempt already minted a control number and inserted the row, so skip straight to resuming the
      upload/PDF/update steps instead of burning another control number on a duplicate row. */
+  /* A report that was only PARTLY sent earlier already has its row on the server (d.id). Make sure that row is still there and can be finished by this
+     sign-in. If it is not (an admin deleted it, or an older sign-in of this phone made it), the report is sent again as a NEW one, once, instead of being
+     stuck or lost. */
+  if(d.id && !(frozen && d._finalized)){
+    const row = await reportRowForResume(d.id);
+    if(!row){
+      if(d._remade) throw new Error('The unfinished copy of this report is not on the server and a new copy could not be made yet.');
+      d._remade = true; d._replaces = d._replaces || d.controlDisplay || '';
+      ['id', 'controlNo', 'controlDisplay', 'storageFolder', 'pdfPath', '_uploaded', '_finalized', '_notified', '_visitLinked'].forEach(function(k){ delete d[k]; });
+      saved(d);
+    }
+  }
   if(!d.id){
     let controlNo;
     try{ controlNo = await nextControlNumber(type); }catch(cnErr){ throw mcdoDbError(cnErr, type); }
@@ -10755,7 +10799,7 @@ async function sendReportCore(d, type, ctx){
     // Nothing is emailed to the client here: the report waits ('draft') until an admin approves it in Report Details.
     d.emailStatus = 'draft';
 
-    await updateReport(d.id, {
+    await updateReportConfirmed(d.id, {
       photos: up.photoRecords,
       concern: d.concern,   // saved again together with the photos, so the cards and their photos always match (even on a resumed send)
       sign_off: { technicianName: d.signOff.technicianName, technicians: crewList(d), technicianSigPath: up.techSigPath, technicianStampPath: up.techStampPath, clientRepName: d.signOff.clientRepName, clientSigPath: up.clientSigPath, clientStampPath: up.clientStampPath, satisfaction: d.signOff.satisfaction, clientRemarks: d.signOff.clientRemarks, area: d.area || '' },
@@ -10766,7 +10810,7 @@ async function sendReportCore(d, type, ctx){
   }
 
   if(!(frozen && d._notified)){
-    const note = { type:'report_submitted', title:'Report ' + d.controlDisplay + ' needs approval', body:(d.client.name||d.client.storeName||'Client') + ' — ' + TYPE_META[type].label + '. An admin needs to approve it before it is emailed.', report_id: d.id };
+    const note = { type:'report_submitted', title:'Report ' + d.controlDisplay + ' needs approval', body:(d.client.name||d.client.storeName||'Client') + ' — ' + TYPE_META[type].label + '. An admin needs to approve it before it is emailed.' + (d._replaces ? ' (This replaces the unfinished copy ' + d._replaces + ', which an admin can delete.)' : ''), report_id: d.id };
     if(frozen){
       // for a report sent from Sync, a lost connection here must be retried, or the admin would never hear about the report
       const { error: noteErr } = await sb.from('notifications').insert(note);
@@ -10785,7 +10829,7 @@ async function submitReport(){
   if(btn){ btn.disabled = true; btn.innerHTML = 'Sending…'; }
   const d = state.draft;
   const type = state.reportType;
-  if(d && !d.area) d.area = currentAreaCode() || '';   // the area that sends it (a draft started earlier keeps its own)
+  if(d && (!d.area || (d.area === 'MAIN' && isAreaSession() && readArea()))) d.area = currentAreaCode() || '';   // the area that sends it (a draft started earlier keeps its own; an area phone is never "Main Office")
 
   try{
     // Every problem-area card must be complete before anything is saved or sent (a draft from an older version, or a card left open, can get here).
@@ -11080,7 +11124,7 @@ function outboxPut(item){ return outboxTx('readwrite', function(s){ s.put(item);
 function outboxDelete(id){ return outboxTx('readwrite', function(s){ s.delete(id); }); }
 function outboxAll(){ return outboxTx('readonly', function(s, o){ const r = s.getAll(); r.onsuccess = function(){ o.v = r.result; }; }); }
 
-const outbox = { items: [], syncing: false, started: false, timer: null, lastSyncAt: 0, lastResult: '', loadedFor: null };
+const outbox = { items: [], others: [], total: 0, syncing: false, started: false, timer: null, lastSyncAt: 0, lastResult: '', loadedFor: null };
 const OUTBOX_CHECK_MS = window.GEPESTCON_OUTBOX_CHECK_MS || 30000;   // while reports wait, the app looks again every 30 seconds (the window value is only for tests)
 const OUTBOX_RETRY_MINUTES = [1, 2, 5, 10, 15];     // after the server refuses a report: the pauses before each new automatic try (the last one repeats)
 let lastQueuedItem = null;
@@ -11096,15 +11140,68 @@ function outboxOwnerId(){
 function outboxMine(){ const me = outboxOwnerId(); return me ? outbox.items.filter(function(i){ return i.userId === me; }) : []; }
 function outboxCount(){ return outboxMine().length; }
 function outboxDue(item, manual){ return !!manual || !item.nextTryAt || item.nextTryAt <= Date.now(); }
+/* The id of this phone's own AREA sign-in (the anonymous one), or null when a named Main Office account is signed in, nobody is, or the phone
+   is still on its temporary local identity. */
+function outboxAreaPhoneId(){
+  const me = outboxOwnerId();
+  if(!me || String(me).indexOf('local-') === 0) return null;
+  const u = state.session && state.session.user;
+  if(u && u.id === me) return u.is_anonymous ? me : null;
+  const st = readStoredLogin();
+  return (st && st.anon && st.userId === me) ? me : null;
+}
+/* Was this waiting report made on an area screen (so it belongs to the phone's area, not to one named person)? */
+function outboxIsAreaMade(item){
+  if(!item) return false;
+  if(item.ownerKind) return item.ownerKind === 'area';
+  if(String(item.userId || '').indexOf('local-') === 0) return true;
+  const a = item.draft && areaInfo(item.draft.area);
+  return !!(a && a.code !== 'MAIN');
+}
 async function outboxLoad(){
   let all = [];
   try{ all = (await outboxAll()) || []; }catch(e){ console.error('outbox load failed', e); }
-  const me = outboxOwnerId();
+  const me = outboxOwnerId(), areaMe = outboxAreaPhoneId();
+  /* An area phone's waiting reports belong to the PHONE, not to one particular sign-in. The phone's sign-in can be renewed, lost or replaced (the
+     saved login was refused, the app signed it out, the browser forgot it) and the phone then signs in again as a NEW anonymous person. Reports
+     saved under the earlier sign-in used to be hidden for good by that: nothing showed them, nothing sent them, and the Sync window said that
+     everything was already sent. They are now handed to the sign-in the phone has. Reports of a named Main Office account are never taken over. */
+  if(areaMe && !outbox.syncing){
+    const area = readArea();
+    for(const it of all){
+      const unlabeled = !!(it.draft && (!it.draft.area || it.draft.area === 'MAIN') && area);   // made on an area phone, so never "Main Office" (an earlier version could label it so by mistake)
+      if(it.userId !== areaMe && it.ownerKind !== 'office'){
+        const from = it.userId;
+        it.userId = areaMe; it.ownerKind = 'area'; it.handedFrom = from;
+        if(unlabeled) it.draft.area = area;
+        try{ await outboxPut(it); }catch(e){ console.error('could not hand a waiting report to this sign-in', e); it.userId = from; }
+      } else if(it.userId === areaMe && it.ownerKind !== 'office' && unlabeled){
+        it.draft.area = area; it.ownerKind = it.ownerKind || 'area';
+        try{ await outboxPut(it); }catch(e){ console.error(e); }
+      }
+    }
+  }
   const mine = me ? all.filter(function(i){ return i.userId === me; }) : [];
+  const others = all.filter(function(i){ return mine.indexOf(i) < 0; });
+  others.forEach(function(i){ i._other = true; });   // still on this phone, still shown, but saved under a sign-in that cannot send them
   mine.forEach(function(i){ if(i.status === 'sending' && !outbox.syncing) i.status = 'waiting'; });   // the app was closed mid-send
   if(me && outbox.loadedFor !== me){ outbox.loadedFor = me; mine.forEach(function(i){ i.nextTryAt = 0; }); }   // the app was just opened (or somebody signed in): every waiting report gets a fresh try
   mine.sort(function(a, b){ return String(a.queuedAt).localeCompare(String(b.queuedAt)); });
   outbox.items = mine;
+  outbox.others = others;
+  outbox.total = all.length;
+}
+/* An area phone's report that carries no real area (an earlier version could label a report made after a weak start-up "Main Office") waits on the
+   area screen until the area is chosen, so that it is filed under the right area. It is sent the moment the area is picked. */
+function outboxNeedsArea(item){
+  return !!(item && item.ownerKind !== 'office' && item.draft && (!item.draft.area || item.draft.area === 'MAIN') && !readArea() && outboxAreaPhoneId() === item.userId);
+}
+/* the note on the area screen: reports are on the phone even when nobody is signed in yet */
+function areaWaitingNoteHTML(){
+  const n = outbox.total || 0;
+  if(!n) return '';
+  return '<div class="ob-note-box">' + icon('cloudUp') + '<span><b>' + n + (n === 1 ? ' report is' : ' reports are') + ' saved on this phone.</b> ' +
+    (n === 1 ? 'It is' : 'They are') + ' not lost. Pick your area and ' + (n === 1 ? 'it is sent by itself' : 'they are sent by themselves') + ' as soon as there is internet.</span></div>';
 }
 function outboxReset(){ outbox.items = []; outbox.loadedFor = null; lastQueuedItem = null; outboxChanged(); }
 
@@ -11115,7 +11212,7 @@ async function saveReportForLater(d, type, btn){
     const copy = (typeof structuredClone === 'function') ? structuredClone(d) : JSON.parse(JSON.stringify(d));
     copy.queuedAt = copy.queuedAt || new Date().toISOString();
     item = {
-      id: 'q_' + uid(), userId: state.profile.id, type: type, queuedAt: copy.queuedAt, status: 'waiting', attempts: 0, lastError: '', fatal: false,
+      id: 'q_' + uid(), userId: state.profile.id, ownerKind: isAreaSession() ? 'area' : 'office', ownerName: isAreaSession() ? '' : String(state.profile.full_name || state.profile.email || ''), type: type, queuedAt: copy.queuedAt, status: 'waiting', attempts: 0, lastError: '', fatal: false,
       visitId: pendingVisitId || null,
       summary: {
         client: (d.client && (d.client.name || d.client.storeName)) || 'Untitled',
@@ -11142,6 +11239,14 @@ async function saveReportForLater(d, type, btn){
 }
 
 /* ---- sending ---- */
+/* A phone that was offline for hours has an old login. It is renewed BEFORE sending, so the server knows who is sending. With no login the
+   server answers with a permissions error and the report would sit through a pause before the next try. true = a login is ready. */
+async function outboxEnsureLogin(){
+  try{
+    const r = await Promise.race([sb.auth.getSession(), new Promise(function(res){ setTimeout(function(){ res(null); }, 25000); })]);
+    return !!(r && r.data && r.data.session);
+  }catch(e){ return false; }
+}
 async function outboxWithAuthRetry(fn){
   try{ return await fn(); }
   catch(err){
@@ -11212,7 +11317,7 @@ async function outboxSyncRun(manual){
   if(isLocalOnly() && !isOfflineNow()){ await localAreaUpgrade(); }   // the real sign-in first; the waiting reports are handed over to it
   if(isLocalOnly()){ if(manual) toast('Could not reach the server yet. Your reports are still saved on this phone.', 'error'); outboxChanged(); return; }
   await outboxLoad();
-  const todo = outboxMine().filter(function(i){ return outboxDue(i, manual); });
+  const todo = outboxMine().filter(function(i){ return outboxDue(i, manual) && !outboxNeedsArea(i); });
   if(isOfflineNow()){
     if(manual) toast(outboxCount() ? 'No internet right now. Your reports stay saved on this phone and send by themselves when you are back online.' : 'No internet right now.', 'error');
     outboxChanged(); return;
@@ -11223,6 +11328,7 @@ async function outboxSyncRun(manual){
     outbox.lastSyncAt = Date.now(); outboxChanged();
     return;
   }
+  if(!(await outboxEnsureLogin())){ if(manual) toast('Could not reach the server yet. Your reports are still saved on this phone.', 'error'); outboxChanged(); return; }   // the login is renewed first
   const run = async function(){
     outbox.syncing = true; outbox.sentNow = []; outboxChanged();
     const release = window.gepestconUpdate ? window.gepestconUpdate.hold() : function(){};
@@ -11258,6 +11364,7 @@ function outboxRefreshScreen(manual){
 function outboxStart(){
   if(!outbox.started){
     outbox.started = true;
+    try{ if(navigator.storage && navigator.storage.persist && !localStorage.getItem('gepestcon_persist_asked_v1')){ localStorage.setItem('gepestcon_persist_asked_v1', '1'); navigator.storage.persist().catch(function(){}); } }catch(e){}   // ask the browser not to clear the waiting reports when the phone is short of space
     // Everything below sends the waiting reports BY ITSELF; the Sync button is only a way to hurry it up.
     window.addEventListener('online', function(){ outboxChanged(); setTimeout(function(){ outboxSyncNow(false); }, 1500); });   // the internet came back
     window.addEventListener('offline', function(){ outboxChanged(); });
@@ -11281,7 +11388,7 @@ function outboxOnClick(e){
   if((el = t.closest('[data-ob-del]'))){ confirmDeleteQueued(el.getAttribute('data-ob-del')); return; }
 }
 function confirmDeleteQueued(id){
-  const item = outbox.items.find(function(i){ return i.id === id; });
+  const item = outbox.items.concat(outbox.others || []).find(function(i){ return i.id === id; });
   if(!item) return;
   if(item.status === 'sending'){ toast('This report is being sent right now.', 'error'); return; }
   const partly = item.draft && item.draft.id;
@@ -11294,6 +11401,7 @@ function confirmDeleteQueued(id){
   qs('#obDeleteYes', body).addEventListener('click', async function(){
     try{ await outboxDelete(id); }catch(e){ console.error(e); }
     outbox.items = outbox.items.filter(function(i){ return i.id !== id; });
+    outbox.others = (outbox.others || []).filter(function(i){ return i.id !== id; });
     closeModal(); outboxChanged();
     toast('Deleted from this phone.', 'success');
     if(syncSheetWanted) openSyncSheet();
@@ -11317,7 +11425,8 @@ function outboxItemHTML(item){
   const when = reportWorkTime({ time_started: sm.timeStarted, time_finished: sm.timeFinished });
   const bits = [sm.serviceDate ? formatDateDisplay(sm.serviceDate) : '', when, sm.photos ? sm.photos + (sm.photos === 1 ? ' photo' : ' photos') : ''].filter(Boolean).join(' · ');
   let st;
-  if(item.status === 'sending') st = '<span class="ob-status is-sending"><i class="ob-spin"></i>' + escapeHTML(item.statusText || 'Sending…') + '</span>';
+  if(item._other) st = '<span class="ob-status is-waiting">' + (outboxIsAreaMade(item) ? 'Saved on an area screen of this phone. Pick that area to send it' : 'Saved under another sign-in' + (item.ownerName ? ' (' + escapeHTML(item.ownerName) + ')' : '') + '. Sign in with that account to send it') + ' · saved ' + escapeHTML(formatDateTimeStamp(item.queuedAt)) + '</span>';
+  else if(item.status === 'sending') st = '<span class="ob-status is-sending"><i class="ob-spin"></i>' + escapeHTML(item.statusText || 'Sending…') + '</span>';
   else if(item.status === 'error' && item.lastError) st = '<span class="ob-status is-error">' + escapeHTML(item.lastError) + '</span>';
   else st = '<span class="ob-status is-waiting">' + (isOfflineNow() ? 'Waiting for internet' : 'Waiting to send') + ' · saved ' + escapeHTML(formatDateTimeStamp(item.queuedAt)) + '</span>';
   return '<div class="ob-item">' + outboxTypeTag(item.type) +
@@ -11384,6 +11493,7 @@ function outboxChanged(){
     bar.hidden = !html; bar.className = 'sync-banner' + (cls ? ' ' + cls : ''); bar.innerHTML = html;
   }
   const hs = qs('#homeStatusCard'); if(hs) hs.innerHTML = syncStatusInnerHTML();
+  const aw = qs('#areaWaitingNote'); if(aw) aw.innerHTML = areaWaitingNoteHTML();
   renderSidebarStatusCard();
   qsa('[data-outbox-host]').forEach(function(h){ h.innerHTML = outboxHostHTML(); });
   updateReviewOfflineUI();
@@ -11401,10 +11511,15 @@ function renderSyncSheet(){
   const el = qs('#syncSheet'); if(!el) return;
   const off = isOfflineNow(), items = outboxMine();
   let html = '<div class="sync-conn ' + (off ? 'is-off' : 'is-on') + '">' + icon(off ? 'wifiOff' : 'check') + '<span>' + (off ? '<b>No internet</b> — you can keep working. Reports are saved on this phone.' : '<b>Online</b> — reports can be sent now.') + '</span></div>';
+  const others = outbox.others || [];
   if(items.length){
     html += '<div class="ob-eyebrow" style="margin:14px 0 4px;">Waiting to send (' + items.length + ')</div>' + items.map(outboxItemHTML).join('');
-  } else {
+  } else if(!others.length){
     html += '<p class="ob-empty">' + icon('check') + 'Nothing is waiting. Every report you sent is already with the office.</p>';
+  }
+  if(others.length){   // never say "nothing is waiting" while a report is still on this phone
+    html += '<div class="ob-eyebrow" style="margin:14px 0 4px;">Also saved on this phone (' + others.length + ')</div>' + others.map(function(i){ return outboxItemHTML(i); }).join('') +
+      '<p class="ob-help">These reports are not lost. They were saved under a different sign-in, so this sign-in cannot send them.</p>';
   }
   html += '<button type="button" class="btn btn-primary btn-block btn-lg" data-ob-sync style="margin-top:16px;"' + (outbox.syncing ? ' disabled' : '') + '>' + icon('refresh') + ' ' + (outbox.syncing ? 'Sending…' : (items.length ? 'Sync now' : 'Refresh')) + '</button>';
   html += '<p class="ob-help" style="margin-top:14px;">' + icon('store') + ' <b>Store list on this phone:</b> ' +
@@ -21276,6 +21391,7 @@ function init(){
   sb.auth.onAuthStateChange(async function(event, session){
     authEventSeen = true; __authEventSeenFlag = true;
     const wasOfflineLogin = !!(state.session && state.session.offlineLogin);
+    const prevSession = state.session;
     const wasLocalOnly = isLocalOnly();   // the phone was opened the first time with no internet
     state.session = session;
     if(wasLocalOnly && session && session.user && session.user.is_anonymous){ await localAreaAdopt(session); return; }   // quiet hand-over: nothing is re-drawn
@@ -21338,7 +21454,13 @@ function init(){
           return;
         }
       }
-      if(event === 'INITIAL_SESSION' && offlineBootEntered){ return; }   // already opened from the saved login (slow connection): stay in the app
+      if(event === 'INITIAL_SESSION' && offlineBootEntered){   // already opened from the saved login (slow connection): stay in the app
+        /* ...and keep that login. The library says "no login yet" up to a minute after start-up when it could not renew an old login with no
+           internet. That notice used to wipe the phone's login here, so an area phone looked like Main Office: its reports got the wrong area and
+           its area login could be signed out when the 2 hours ended. */
+        if(wasOfflineLogin && prevSession) state.session = prevSession;
+        return;
+      }
       resetToSignedOut();
     }
   });
@@ -21362,6 +21484,7 @@ function resetToSignedOut(){
   saveArea(null);
   authMode = 'area';
   showAuthScreen();
+  try{ outboxLoad().then(function(){ outboxChanged(); }); }catch(e){}   // what is still saved on this phone is shown on the area screen
 }
 init();
 /* Open the app with no internet: if sw.js sits next to this page on the website, the browser keeps a copy of the app and opens it offline.
