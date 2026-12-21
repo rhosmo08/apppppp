@@ -6,7 +6,7 @@
 <!-- APP VERSION: the update system reads this number. When a NEWER number is deployed, every device that is on an older number is forced to update.
      To release a new version, change ONLY this number (for example 1.0.0 to 2.0.0) and deploy. Keep it as digits and dots.
      The first number is also the label shown next to the company name in the app: 1.x.x shows V1, 2.x.x shows V2, 3.x.x shows V3 (automatic). -->
-<meta name="app-version" content="4.15.5">
+<meta name="app-version" content="4.15.6">
 <title>GEPESTCON CO — Job Reports</title>
 <meta name="theme-color" content="#F6F5F3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -3227,7 +3227,9 @@ const SEVEN11_WEATHER_OPTIONS = ['Sunny','Fair','Cloudy','Light Rain','Heavy Rai
    Stored on the report as service.chemicals = [{name, dilution, brand}] and service.materials = [{name, qty, unit}].
    The older single fields (chemicalUsed, dilution, brand) are still filled in (joined) so anything that reads them keeps working,
    and a report saved before this change shows its single chemical exactly as before. */
-const MATERIAL_OPTIONS = [ { name:'Glue Trap', unit:'pieces' }, { name:'Gel Bait', unit:'grams' }, { name:'Powder', unit:'grams' } ];
+const MATERIAL_OPTIONS = [ { name:'Glue Trap', unit:'pieces' }, { name:'Gel Bait', unit:'grams' }, { name:'Powder', unit:'grams' }, { name:'Rat Bait', unit:'pieces' }, { name:'Cage Trap', unit:'pieces' } ];
+const MATERIAL_OTHER = 'Others';   // the last chip: for a material that is not in the list. The technician types what it was, and that typed name is what gets saved.
+function materialIsListed(name){ return MATERIAL_OPTIONS.some(function(o){ return o.name === name; }); }
 const MATERIAL_UNITS = ['pieces', 'mL', 'grams'];
 const CHEMICALS_MAX = 8;
 function chemListOf(s){
@@ -3283,7 +3285,9 @@ function ensureChemCss(){
     '.mat-row{display:flex;align-items:center;gap:8px;margin-top:10px}' +
     '.mat-name{flex:1 1 90px;min-width:0;font-weight:650;font-size:14.5px}' +
     '.mat-row .mat-qty{flex:0 1 110px;min-width:80px}' +
-    '.mat-row .mat-unit{flex:0 1 110px;min-width:90px}';
+    '.mat-row .mat-unit{flex:0 1 110px;min-width:90px}' +
+    '.mat-row.mat-other{flex-wrap:wrap}' +
+    '.mat-row .mat-other-name{flex:1 1 100%;min-width:0}';
   document.head.appendChild(st);
 }
 function chemRowHTML(c, i, withDetails, canRemove, atMax){
@@ -3304,19 +3308,26 @@ function chemicalsBlockHTML(d, withDetails){
   if(!list.length) list.push({ name:'', dilution:'', brand:'' });
   return '<div id="chemList" data-details="' + (withDetails ? '1' : '0') + '">' + list.map(function(c, i){ return chemRowHTML(c, i, withDetails, list.length > 1, list.length >= CHEMICALS_MAX); }).join('') + '</div>';
 }
-function materialRowHTML(m){
-  return '<div class="mat-row" data-mat="' + escapeHTML(m.name) + '"><span class="mat-name">' + escapeHTML(m.name) + '</span>' +
-    '<input class="input mat-qty" data-mat-qty inputmode="decimal" autocomplete="off" placeholder="How many" aria-label="' + escapeHTML(m.name) + ' quantity" value="' + escapeHTML(m.qty || '') + '">' +
-    '<select class="input mat-unit" data-mat-unit aria-label="' + escapeHTML(m.name) + ' unit">' + MATERIAL_UNITS.map(function(u){ return '<option value="' + u + '"' + (m.unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></div>';
+function materialRowHTML(m, isOther){
+  const label = isOther ? 'Other material' : m.name;
+  const head = isOther ? '<div class="mat-row mat-other" data-mat-other>' : '<div class="mat-row" data-mat="' + escapeHTML(m.name) + '">';
+  const nameEl = isOther
+    ? '<input class="input mat-other-name" data-mat-other-name maxlength="60" autocomplete="off" placeholder="What material was used? (e.g. Rodent glue board)" aria-label="Other material name" value="' + escapeHTML(m.name === MATERIAL_OTHER ? '' : (m.name || '')) + '">'
+    : '<span class="mat-name">' + escapeHTML(m.name) + '</span>';
+  return head + nameEl +
+    '<input class="input mat-qty" data-mat-qty inputmode="decimal" autocomplete="off" placeholder="How many" aria-label="' + escapeHTML(label) + ' quantity" value="' + escapeHTML(m.qty || '') + '">' +
+    '<select class="input mat-unit" data-mat-unit aria-label="' + escapeHTML(label) + ' unit">' + MATERIAL_UNITS.map(function(u){ return '<option value="' + u + '"' + (m.unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></div>';
 }
 function materialsBlockHTML(d){
   ensureChemCss();
   const sel = materialsOf(d.service);
+  const custom = sel.filter(function(m){ return !materialIsListed(m.name); });   // anything saved that is not in the list comes back under "Others"
   return '<div class="group-block" id="matBlock" style="margin-top:6px;"><div class="group-title">Other materials used</div>' +
-    '<p class="small-muted" style="margin:0 0 10px;">Tap what was used, then enter how many.</p>' +
-    '<div class="chip-group" id="matChips">' + MATERIAL_OPTIONS.map(function(o){ return chipHTML(o.name, sel.some(function(m){ return m.name === o.name; })); }).join('') + '</div>' +
+    '<p class="small-muted" style="margin:0 0 10px;">Tap what was used, then enter how many. Not in the list? Tap Others and type it.</p>' +
+    '<div class="chip-group" id="matChips">' + MATERIAL_OPTIONS.map(function(o){ return chipHTML(o.name, sel.some(function(m){ return m.name === o.name; })); }).join('') + chipHTML(MATERIAL_OTHER, custom.length > 0) + '</div>' +
     '<div id="matDetails">' + MATERIAL_OPTIONS.filter(function(o){ return sel.some(function(m){ return m.name === o.name; }); })
-      .map(function(o){ return materialRowHTML(sel.filter(function(m){ return m.name === o.name; })[0]); }).join('') + '</div></div>';
+      .map(function(o){ return materialRowHTML(sel.filter(function(m){ return m.name === o.name; })[0]); }).join('') +
+      custom.map(function(m){ return materialRowHTML(m, true); }).join('') + '</div></div>';
 }
 function wireChemicals(container){
   const list = qs('#chemList', container);
@@ -3353,13 +3364,22 @@ function wireChemicals(container){
         const on = !c.classList.contains('is-on');
         c.classList.toggle('is-on', on);
         const name = c.getAttribute('data-val');
+        if(name === MATERIAL_OTHER){
+          const olds = qsa('.mat-row[data-mat-other]', details);
+          if(!on){ olds.forEach(function(r){ r.remove(); }); return; }
+          if(olds.length) return;
+          const box = document.createElement('div'); box.innerHTML = materialRowHTML({ name:'', qty:'', unit:'pieces' }, true);
+          details.appendChild(box.firstChild);
+          qs('[data-mat-other-name]', details).focus();
+          return;
+        }
         const old = qsa('.mat-row', details).filter(function(r){ return r.getAttribute('data-mat') === name; })[0];
         if(!on){ if(old) old.remove(); return; }
         if(old) return;
         const opt = MATERIAL_OPTIONS.filter(function(o){ return o.name === name; })[0] || { name:name, unit:'pieces' };
         const holder = document.createElement('div'); holder.innerHTML = materialRowHTML({ name:name, qty:'', unit:opt.unit });
         const row = holder.firstChild, order = MATERIAL_OPTIONS.map(function(o){ return o.name; });
-        const after = qsa('.mat-row', details).filter(function(r){ return order.indexOf(r.getAttribute('data-mat')) > order.indexOf(name); })[0];
+        const after = qsa('.mat-row', details).filter(function(r){ return r.hasAttribute('data-mat-other') || order.indexOf(r.getAttribute('data-mat')) > order.indexOf(name); })[0];
         details.insertBefore(row, after || null);
         qs('[data-mat-qty]', row).focus();
       });
@@ -3390,7 +3410,12 @@ function readChemicals(container, d, withDetails){
   const details = qs('#matDetails', container);
   if(details){
     d.service.materials = qsa('.mat-row', details).map(function(r){
-      return { name: r.getAttribute('data-mat'), qty: qs('[data-mat-qty]', r).value.trim(), unit: qs('[data-mat-unit]', r).value };
+      let nm = r.getAttribute('data-mat');
+      if(r.hasAttribute('data-mat-other')){
+        nm = qs('[data-mat-other-name]', r).value.trim() || MATERIAL_OTHER;
+        if(MATERIAL_OPTIONS.some(function(o){ return o.name.toLowerCase() === nm.toLowerCase(); })) nm += ' (other)';
+      }
+      return { name: nm, qty: qs('[data-mat-qty]', r).value.trim(), unit: qs('[data-mat-unit]', r).value };
     });
   }
 }
@@ -4916,26 +4941,13 @@ function areaLeaveToPicker(){
 }
 
 /* ============================================================
-   SESSIONS  (THE 2-HOUR LIMIT IS SWITCHED OFF: see SESSION_LIMIT_ON below. The text that follows says what happens while it is ON.)
-   A session starts when the person picks their area (area phones) or signs in with a password (Main Office) and ends 2 hours later,
-   whatever they are doing (using the app does not extend it). Then:
-     - a report that is being sent right now is allowed to finish first (a send is never cut off half-way);
-     - the report they were filling in is saved as a draft: "Resume draft?" is offered again after signing in;
-     - everything that is open (pop-ups, camera, PDF) is closed;
-     - an area phone goes back to the area screen. It keeps its own sign-in, so the reports waiting on it are kept and still go out;
-     - a Main Office phone is signed out (only this phone) and also lands on the area screen; its own waiting reports go out after the next sign-in;
-     - a short note on that screen says what happened.
-   Reminders show 5 minutes and 1 minute before the end. The time is checked every 15 seconds, whenever the app comes back on screen,
-   and whenever the app opens, so a session that ran out while the phone slept or the app was closed ends at once.
-   The start time is kept on the phone. If the phone's clock is turned back, the session is counted from that moment instead.
+   SESSIONS (Main Office only): signed out after 30 minutes with no tap, click, typing or scroll, also counting time
+   with the app closed or the phone locked. Area phones (North, South, VRBU, Central) never time out.
    ============================================================ */
-const SESSION_KEY = 'gepestcon_session_v1', SESSION_ENDED_KEY = 'gepestcon_session_ended_v1';
-/* THE 2-HOUR LIMIT IS OFF: nobody is signed out or sent back to the area screen because of time, and no "session ends" reminder is shown.
-   A person stays signed in until they sign out or change area themselves. To bring the limit back, change the next line to:
-   const SESSION_LIMIT_ON = true;     (a test that sets window.GEPESTCON_SESSION_MS still gets the limit, so such tests keep working) */
-const SESSION_LIMIT_ON = !!window.GEPESTCON_SESSION_MS;
-const SESSION_MS = window.GEPESTCON_SESSION_MS || 2 * 60 * 60 * 1000;   // (the window values are only for tests)
-const SESSION_WARN_MS = window.GEPESTCON_SESSION_WARN_MS || [5 * 60 * 1000, 60 * 1000];
+const SESSION_KEY = 'gepestcon_session_v2', IDLE_OUT_KEY = 'gepestcon_idle_out', SESSION_ENDED_KEY = 'gepestcon_session_ended_v1';
+const SESSION_LIMIT_ON = true;
+const SESSION_MS = window.GEPESTCON_SESSION_MS || 30 * 60 * 1000;   // (the window values are only for tests)
+const SESSION_WARN_MS = window.GEPESTCON_SESSION_WARN_MS || [60 * 1000];
 const SESSION_CHECK_MS = window.GEPESTCON_SESSION_CHECK_MS || 15000;
 const sessionCtl = { started: false, ending: false, warned: {}, keepDraft: false };
 function sessionRead(){
@@ -4954,7 +4966,7 @@ function sessionBegin(kind, uid){
 function sessionEnd(){ sessionWrite(null); sessionCtl.warned = {}; }
 /* milliseconds left; a clock that was turned back never stretches the session */
 function sessionLeft(rec){
-  if(!SESSION_LIMIT_ON) return Infinity;   // no time limit: nothing ever runs out and no reminder is shown
+  if(!SESSION_LIMIT_ON || rec.kind !== 'office') return Infinity;   // area phones never time out
   const now = Date.now();
   if(now < rec.t0 - 60000){ rec.t0 = now; sessionWrite(rec); }
   return rec.t0 + SESSION_MS - now;
@@ -4980,13 +4992,22 @@ function sessionTick(){
   let hit = null; ws.forEach(function(w){ if(hit === null && left <= w) hit = w; });
   if(hit !== null && !sessionCtl.warned[hit]){
     ws.forEach(function(w){ if(w >= hit) sessionCtl.warned[w] = true; });
-    const writing = (state.screen === 'wizard' || state.screen === 'review') && !!state.draft;
-    toast('Your session ends in ' + sessionLeftText(left) + '. ' + (writing ? 'Finish and send your report; anything unfinished is saved as a draft.' : (kind === 'office' ? 'You will be signed out.' : 'You will be taken back to the area screen.')), hit <= 60000 ? 'error' : undefined, 9000);
+    toast('No activity. You will be signed out in ' + sessionLeftText(left) + '. Tap anywhere to stay signed in.', 'error', 9000);
   }
+}
+/* activity restarts the 30 minutes; a session that already ran out is never revived */
+function sessionTouch(){
+  if(sessionCtl.ending || !state.profile || isAreaSession()) return;
+  const rec = sessionRead();
+  if(!rec || rec.kind !== 'office') return;
+  if(sessionLeft(rec) <= 0){ sessionExpire('time'); return; }
+  if(Date.now() - rec.t0 < 1000) return;
+  rec.t0 = Date.now(); sessionWrite(rec); sessionCtl.warned = {};
 }
 function sessionStart(){
   if(sessionCtl.started) return;
   sessionCtl.started = true;
+  ['pointerdown','keydown','input','wheel','touchstart','touchmove'].forEach(function(t){ document.addEventListener(t, sessionTouch, { capture: true, passive: true }); });
   setInterval(sessionTick, SESSION_CHECK_MS);
   document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible') sessionTick(); });
   window.addEventListener('focus', sessionTick);
@@ -4995,22 +5016,17 @@ function sessionStart(){
 }
 /* "Ends at 3:42 PM" for the Profile screen */
 function sessionInfoText(){
-  if(!SESSION_LIMIT_ON) return 'No time limit. You stay signed in until you sign out or change area.';
-  const rec = sessionRead();
-  if(!rec) return 'Every sign-in lasts 2 hours.';
-  return 'Ends at ' + new Date(rec.t0 + SESSION_MS).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) + '. Every sign-in lasts 2 hours.';
+  return isAreaSession() ? 'No time limit. You stay signed in until you sign out or change area.' : 'You are signed out after 30 minutes of no activity.';
 }
 function sessionMarkEnded(kind, n){ try{ sessionStorage.setItem(SESSION_ENDED_KEY, JSON.stringify({ kind: kind, n: n || 0 })); }catch(e){} }
 /* the note shown on the area screen after a session ended ('' when there is none) */
 function sessionEndedNoticeHTML(){
-  if(!SESSION_LIMIT_ON) return '';
   let v = null;
   try{ v = JSON.parse(sessionStorage.getItem(SESSION_ENDED_KEY) || 'null'); }catch(e){}
   if(!v) return '';
-  const n = v.n || 0, office = v.kind === 'office';
-  return '<div class="ob-note-box" id="sessionEndedNote">' + icon('info') + '<span><b>Your 2-hour session has ended.</b> ' +
-    (office ? 'You were signed out. Pick your area to start again, or choose Main Office to sign in.' : 'Pick your area to start again.') +
-    (n ? ' ' + n + (n === 1 ? ' report is' : ' reports are') + ' still saved on this phone' + (office ? ' and sent after you sign in again.' : '; ' + (n === 1 ? 'it is sent by itself' : 'they are sent by themselves') + ' as soon as there is internet.') : '') + '</span></div>';
+  const n = v.n || 0;
+  return '<div class="ob-note-box" id="sessionEndedNote">' + icon('info') + '<span><b>You were signed out after 30 minutes of no activity.</b> Sign in again to continue.' +
+    (n ? ' ' + n + (n === 1 ? ' report is' : ' reports are') + ' still saved on this phone, to be sent after you sign in.' : '') + '</span></div>';
 }
 /* closes whatever is open on top of the page (each part closes itself properly: the camera is switched off, the page can scroll again) */
 function sessionCloseEverything(){
@@ -5058,6 +5074,7 @@ async function sessionExpire(why){
     sessionCloseEverything();
     // 4. back to the start, with a note
     sessionMarkEnded(kind, outboxMine().length);
+    try{ localStorage.setItem(IDLE_OUT_KEY, String(Date.now())); }catch(e){}
     if(kind === 'area') areaLeaveToPicker();
     else await sessionSignOutOffice();
   }catch(e){ console.error('could not end the session', e); }
@@ -16104,6 +16121,8 @@ function renderScheduleList(){
   '</div>';
   html += '<div id="scheduleListWrap"><div class="skel-list" role="status" aria-label="Loading"><span class="skel-row"></span><span class="skel-row"></span><span class="skel-row"></span></div></div>';
   wrap.innerHTML = html;
+  /* Report calendar: completed job reports by day, above the visit list */
+  try{ wrap.insertBefore(renderReportCalendar(), qs('#scheduleFilter', wrap)); }catch(err){ console.error('Report calendar failed', err); }
 
   async function load(){
     const activeChip = qs('#scheduleFilter .chip.is-on', wrap);
@@ -16209,6 +16228,156 @@ function renderScheduleList(){
   if(isAdmin){ qs('#addVisitBtn', wrap).addEventListener('click', function(){ openVisitForm(load); }); }
   load();
   return wrap;
+}
+
+/* ============================================================
+   REPORT CALENDAR (Schedule screen)
+   A month grid like a phone calendar: each day shows a dot for every job report done that day (by service date), up to 3 dots and
+   "+N" for the rest. Tap a day to list its reports; tap a report to open it.
+   Only "Completed" exists for now: a report is only saved once it is submitted, so every report on the grid is a completed job.
+   Same visibility rule as Job Reports: a position that sees only its own reports sees only its own here.
+   ============================================================ */
+function ensureReportCalStyles(){
+  if(document.getElementById('reportCalCss')) return;
+  const s = document.createElement('style');
+  s.id = 'reportCalCss';
+  s.textContent = [
+    '.rc{ max-width:640px; margin:0 0 18px; padding:14px; }',
+    '.rc-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }',
+    '.rc-title{ flex:1; text-align:center; font-size:15px; font-weight:800; color:var(--text); }',
+    '.rc-nav{ width:38px; height:38px; flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--text); cursor:pointer; }',
+    '.rc-nav:hover{ background:var(--surface-2); }',
+    '.rc-grid{ display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:5px; }',
+    '.rc-dow{ padding:4px 0 6px; text-align:center; font-size:12px; font-weight:700; color:var(--text-muted); }',
+    '.rc-day{ aspect-ratio:1 / 1; min-width:0; min-height:44px; padding:2px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--text); font:inherit; }',
+    '.rc-day.has{ cursor:pointer; }',
+    '.rc-day.has:hover{ background:var(--surface-2); }',
+    '.rc-day.is-today{ border-color:var(--warning); box-shadow:inset 0 0 0 1px var(--warning); }',
+    '.rc-day.is-today .rc-num{ color:var(--warning-text); }',
+    '.rc-day.is-on{ border-color:var(--brand); background:var(--brand-tint); }',
+    '.rc-day:focus-visible, .rc-nav:focus-visible{ outline:2px solid var(--focus); outline-offset:2px; }',
+    '.rc-num{ font-size:13px; font-weight:700; line-height:1; }',
+    '.rc-dots{ max-width:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:2px 3px; }',
+    '.rc-dot{ display:inline-block; width:6px; height:6px; flex:0 0 auto; border-radius:50%; background:var(--success); }',
+    '.rc-dot-lg{ width:10px; height:10px; }',
+    '.rc-more{ font-size:10px; font-weight:700; line-height:1; color:var(--text-soft); }',
+    '.rc-legend{ display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:12px; font-size:12.5px; color:var(--text-soft); }',
+    '.rc-legend span{ display:inline-flex; align-items:center; gap:6px; }',
+    '.rc-sub{ margin:14px 0 8px; font-size:14px; font-weight:800; color:var(--text); }',
+    '/* report rows inside the day list: always the compact layout (title on top, tags wrapping underneath), at any screen width */',
+    '.rc-panel .hist-item.has-tags{ flex-wrap:wrap; align-items:flex-start; row-gap:8px; }',
+    '.rc-panel .hist-item.has-tags .hi-icon{ margin-top:2px; }',
+    '.rc-panel .hist-item.has-tags .hi-main .hi-title{ display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow:hidden; overflow-wrap:anywhere; }',
+    '.rc-panel .hist-item.has-tags .hi-main .hi-sub{ overflow-wrap:anywhere; }',
+    '.rc-panel .hist-item.has-tags .hi-tags{ display:flex; flex:0 0 calc(100% - 50px); max-width:calc(100% - 50px); margin:0 0 0 50px; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:6px; }',
+    '.rc-panel .hist-item.has-tags .hi-col{ max-width:100%; }',
+    '.rc-panel .hist-item.has-tags .hi-col:empty{ display:none; }'
+  ].join('\n');
+  document.head.appendChild(s);
+}
+async function calMonthCounts(year, month){   // month is 1-12; returns { 'YYYY-MM-DD': number of submitted reports }
+  const from = year + '-' + pad2(month) + '-01';
+  const to = year + '-' + pad2(month) + '-' + pad2(new Date(year, month, 0).getDate());
+  const counts = {};
+  for(let off = 0; ; off += 1000){
+    let q = sb.from('reports').select('id,service_date').eq('status', 'submitted').gte('service_date', from).lte('service_date', to);
+    if(reportsOwnOnly()){ q = q.eq('technician_id', state.profile.id); }
+    const { data, error } = await q.order('id', { ascending:true }).range(off, off + 999);
+    if(error){ console.error('Report calendar failed', error); throw error; }
+    (data || []).forEach(function(r){ const k = String(r.service_date || '').slice(0, 10); if(k){ counts[k] = (counts[k] || 0) + 1; } });
+    if(!data || data.length < 1000) break;
+  }
+  return counts;
+}
+async function calDayReports(iso){
+  let q = sb.from('reports').select('*').eq('status', 'submitted').eq('service_date', iso);
+  if(reportsOwnOnly()){ q = q.eq('technician_id', state.profile.id); }
+  const { data, error } = await q.order('created_at', { ascending:false });
+  if(error){ console.error('Report calendar day failed', error); throw error; }
+  return data || [];
+}
+function renderReportCalendar(){
+  ensureReportCalStyles();
+  const now = new Date();
+  let year = now.getFullYear(), month = now.getMonth() + 1, counts = {}, picked = '', monthReq = 0, dayReq = 0;
+  const chev = function(d){ return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; };
+  const box = document.createElement('div');
+  box.className = 'card rc';
+  box.innerHTML =
+    '<div class="rc-head">' +
+      '<button type="button" class="rc-nav" data-dir="-1" aria-label="Previous month">' + chev('M15 6l-6 6 6 6') + '</button>' +
+      '<div class="rc-title" role="status" aria-live="polite"></div>' +
+      '<button type="button" class="rc-nav" data-dir="1" aria-label="Next month">' + chev('M9 6l6 6-6 6') + '</button>' +
+    '</div>' +
+    '<div class="rc-grid"></div>' +
+    '<div class="rc-legend"><span><i class="rc-dot rc-dot-lg"></i>Completed</span></div>' +
+    '<div class="rc-panel"></div>';
+  const title = qs('.rc-title', box), grid = qs('.rc-grid', box), panel = qs('.rc-panel', box);
+
+  function plural(n){ return n + (n === 1 ? ' report' : ' reports'); }
+  function drawGrid(focusIso){
+    const lead = new Date(year, month - 1, 1).getDay();   // 0 = Sunday, so the 1st lands under the right weekday
+    const days = new Date(year, month, 0).getDate();
+    const today = todayISO();
+    let h = ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(function(d){ return '<div class="rc-dow">' + d + '</div>'; }).join('');
+    for(let i = 0; i < lead; i++){ h += '<div></div>'; }
+    for(let d = 1; d <= days; d++){
+      const iso = year + '-' + pad2(month) + '-' + pad2(d);
+      const n = counts[iso] || 0;
+      const cls = 'rc-day' + (iso === today ? ' is-today' : '') + (iso === picked ? ' is-on' : '');
+      const num = '<span class="rc-num">' + d + '</span>';
+      if(!n){ h += '<div class="' + cls + '">' + num + '</div>'; continue; }
+      h += '<button type="button" class="' + cls + ' has" data-d="' + iso + '" aria-pressed="' + (iso === picked) + '" aria-label="' + escapeHTML(formatDateDisplay(iso) + ', ' + plural(n)) + '">' + num +
+        '<span class="rc-dots">' + '<i class="rc-dot"></i>'.repeat(Math.min(n, 3)) + (n > 3 ? '<span class="rc-more">+' + (n - 3) + '</span>' : '') + '</span></button>';
+    }
+    grid.innerHTML = h;
+    if(focusIso){ const b = grid.querySelector('[data-d="' + focusIso + '"]'); if(b) b.focus(); }
+  }
+  function showHint(){
+    const total = Object.keys(counts).reduce(function(t, k){ return t + counts[k]; }, 0);
+    panel.innerHTML = '<p class="small-muted" style="margin:12px 0 0;">' + (total ? 'Tap a day with dots to see the reports that were done.' : 'No completed reports this month.') + '</p>';
+  }
+  function showError(err, retry){
+    panel.innerHTML = errorStateHTML((err && err.message) || 'Could not load the calendar.');
+    const r = qs('#retryLoadBtn', panel); if(r){ r.addEventListener('click', retry); }
+  }
+  async function load(){
+    const my = ++monthReq; dayReq++;
+    title.textContent = new Date(year, month - 1, 1).toLocaleDateString('en-PH', { month:'long', year:'numeric' });
+    counts = {}; picked = ''; panel.innerHTML = '';
+    drawGrid();
+    try{ const c = await calMonthCounts(year, month); if(my !== monthReq) return; counts = c; }
+    catch(err){ if(my === monthReq){ showError(err, load); } return; }
+    drawGrid(); showHint();
+  }
+  async function pick(iso){
+    if(picked === iso){ picked = ''; drawGrid(iso); showHint(); return; }
+    picked = iso; drawGrid(iso);
+    const my = ++dayReq;
+    panel.innerHTML = '<div class="skel-list" role="status" aria-label="Loading"><span class="skel-row"></span><span class="skel-row"></span></div>';
+    let rows;
+    try{ rows = await calDayReports(iso); }
+    catch(err){ if(my === dayReq){ showError(err, function(){ picked = ''; pick(iso); }); } return; }
+    if(my !== dayReq) return;
+    panel.innerHTML = '<div class="rc-sub">' + escapeHTML(formatDateDisplay(iso)) + ' \u00B7 ' + plural(rows.length) + '</div>' +
+      '<div class="card" style="padding:2px 8px;">' + rows.map(historyItemHTML).join('') + '</div>';
+    qsa('.hist-item', panel).forEach(function(el){
+      el.addEventListener('click', function(){ navigate('reportDetail', { viewingReportId: el.dataset.id }); });
+    });
+  }
+  grid.addEventListener('click', function(e){
+    const b = e.target.closest ? e.target.closest('.rc-day.has') : null;
+    if(b){ pick(b.dataset.d); }
+  });
+  qsa('.rc-nav', box).forEach(function(b){
+    b.addEventListener('click', function(){
+      month += parseInt(b.dataset.dir, 10);
+      if(month < 1){ month = 12; year--; } else if(month > 12){ month = 1; year++; }
+      load();
+    });
+  });
+  load();
+  return box;
 }
 
 async function openVisitForm(onSaved, presets){
@@ -21479,11 +21648,13 @@ function resetToSignedOut(){
   state.viewingAccountId = null;
   state.viewingTechnicianId = null;
   pendingVisitId = null;
-  if(!sessionCtl.keepDraft) clearDraftStorage();   // a person who signs out by hand takes the unfinished report with them; one whose 2 hours ran out gets it back after signing in
+  let idleOut = false; try{ idleOut = Date.now() - Number(localStorage.getItem(IDLE_OUT_KEY) || 0) < 60000; }catch(e){}
+  if(!sessionCtl.keepDraft && !idleOut) clearDraftStorage();   // a person who signs out by hand takes the unfinished report with them; one whose 2 hours ran out gets it back after signing in
   sessionEnd();
   saveArea(null);
-  authMode = 'area';
+  authMode = idleOut ? 'signin' : 'area';
   showAuthScreen();
+  if(idleOut){ const card = qs('#authRoot .auth-card'); if(card) card.insertAdjacentHTML('afterbegin', sessionEndedNoticeHTML()); }
   try{ outboxLoad().then(function(){ outboxChanged(); }); }catch(e){}   // what is still saved on this phone is shown on the area screen
 }
 init();
