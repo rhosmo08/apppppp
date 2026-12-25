@@ -6,7 +6,7 @@
 <!-- APP VERSION: the update system reads this number. When a NEWER number is deployed, every device that is on an older number is forced to update.
      To release a new version, change ONLY this number (for example 1.0.0 to 2.0.0) and deploy. Keep it as digits and dots.
      The first number is also the label shown next to the company name in the app: 1.x.x shows V1, 2.x.x shows V2, 3.x.x shows V3 (automatic). -->
-<meta name="app-version" content="4.15.6">
+<meta name="app-version" content="4.15.7">
 <title>GEPESTCON CO — Job Reports</title>
 <meta name="theme-color" content="#F6F5F3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -860,6 +860,13 @@ legend{ padding:0; font-size:12.5px; font-weight:700; color: var(--ink-soft); ma
 /* details written from the store list are tinted until the person edits them */
 .input.is-autofilled{ background-color: var(--success-tint); border-color: var(--success); }
 .input.is-autofilled:focus{ background-color: var(--field-bg); }
+/* one box per email address, with Remove and + Add another email */
+.em-row{ display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+.em-row .input{ flex:1; min-width:0; }
+.em-del{ flex:none; color:var(--danger-text); }
+.em-del[hidden]{ display:none; }
+.em-row .input[aria-invalid="true"]{ border-color:var(--danger); }
+.input.is-autofilled + .em-rows .input:not(:focus){ background-color: var(--success-tint); border-color: var(--success); }
 @media (forced-colors: active){ .sl-note{ border-color: CanvasText; } .input.is-autofilled{ border-color: Highlight; } }
 #slListWrap .empty-state .btn svg{ width:17px; height:17px; margin:0; color: inherit; }
 /* the account page's title row: on the narrowest phones the Edit and Archive buttons go under the name instead of sticking out of the card */
@@ -5759,7 +5766,7 @@ function reportDateRange(year, month, day){
  * Real pagination, replacing the 500-record cap (defect #2). Pass the
  * same page number again to re-fetch (e.g. after a search/filter change).
  * Every filter below runs in the database, so "Load more" and the count stay correct.
- *   type    private | government | seven11            status  draft (awaiting approval) | manual (approved) | sent (emailed)
+ *   type    private | government | seven11            status  draft (awaiting approval) | approved (all approved, emailed or not) | manual (approved, not emailed yet) | sent (emailed)
  *   dateBy  'service' (the date the work was done) or 'submitted' (the day the report was sent in)
  *   year / month / day  narrow the date; sort  one of REPORT_SORTS
  */
@@ -5770,7 +5777,8 @@ async function listReportsPage({ page, search, type, status, area, dateBy, year,
   let q = sb.from('reports').select(columns || '*', { count:'exact' });
   if(reportsOwnOnly()){ q = q.eq('technician_id', state.profile.id); }   // User Management: this position sees only its own reports
   if(type){ q = q.eq('type', type); }
-  if(status){ q = q.eq('email_status', status); }
+  if(status === 'approved'){ q = q.in('email_status', ['manual', 'sent']); }   // approved = every approved report; emailing one moves it from 'manual' to 'sent', but it stays approved
+  else if(status){ q = q.eq('email_status', status); }
   if(area){ q = q.eq('sign_off->>area', area); }   // the area is kept inside the report's sign_off data
   const range = reportDateRange(year, month, day);
   if(range){
@@ -7280,55 +7288,86 @@ function emailListOk(s){
   return parts.length > 0 && parts.every(function(x){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x); });
 }
 function normalizeEmailList(s){ return String(s || '').split(/[;,\s]+/).map(function(x){ return x.trim(); }).filter(Boolean).join(', '); }
-/* To / Cc boxes that take one or more addresses. Each address becomes a chip; type or paste, then press Enter, comma, semicolon or space. */
-function ensureChipCss(){
-  if(document.getElementById('chipsCss')) return;
-  const st = document.createElement('style'); st.id = 'chipsCss';
-  st.textContent =
-    '.chips-box{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border:1px solid var(--control-border);border-radius:12px;background:var(--field-bg);padding:7px 8px;min-height:48px;cursor:text}' +
-    '.chips-box:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px rgba(29,78,216,.18)}' +
-    '.mchip{display:inline-flex;align-items:center;gap:2px;max-width:100%;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:999px;padding:3px 3px 3px 11px;font-size:14px;line-height:20px;color:var(--text);word-break:break-all}' +
-    '.mchip.bad{background:var(--danger-tint);border-color:var(--danger);color:var(--danger-text)}' +
-    '.mchip button{border:0;background:transparent;width:24px;height:24px;border-radius:50%;font-size:18px;line-height:22px;color:inherit;cursor:pointer;padding:0}' +
-    '.chips-box input{flex:1;min-width:160px;border:0;outline:0;background:transparent;font:inherit;font-size:16px;color:var(--text);padding:6px 4px}';
-  document.head.appendChild(st);
-}
-function chipsFieldHTML(id, label, hint){
-  return '<div class="field"><label for="' + id + '_in">' + label + '</label><div class="chips-box" id="' + id + '">' +
-    '<input id="' + id + '_in" type="text" inputmode="email" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="' + hint + '"></div></div>';
-}
-function chipsField(box, initial){
-  const input = box.querySelector('input'); let items = [];
-  const split = function(s){ return String(s || '').split(/[\s,;]+/).map(function(x){ return x.trim(); }).filter(Boolean); };
-  const ok = function(s){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s); };
-  function render(){
-    box.querySelectorAll('.mchip').forEach(function(n){ n.remove(); });
-    items.forEach(function(v, i){
-      const chip = document.createElement('span'); chip.className = 'mchip' + (ok(v) ? '' : ' bad');
-      chip.appendChild(document.createTextNode(v));
-      const x = document.createElement('button'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + v); x.textContent = '×';
-      x.addEventListener('click', function(e){ e.stopPropagation(); items.splice(i, 1); render(); input.focus(); });
-      chip.appendChild(x); box.insertBefore(chip, input);
+/* EMAIL LIST: one box per address, with "Remove" beside each one and "+ Add another email" below, instead of typing commas.
+   The original <input> stays in the form (hidden) and always holds the whole list ("a@x.com, b@y.com"), so everything that reads it, fills it in
+   (the store number look-up) or puts the cursor in it (error messages) works as before, and what is saved does not change. */
+const EMAIL_ONE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function emailRows(input, o){
+  if(!input || input.__emailRows) return input && input.__emailRows;
+  o = o || {};
+  const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const split = function(v){ return String(v || '').split(/[\s,;]+/).filter(Boolean); };
+  const label = input.id && input.parentNode.querySelector('label[for="' + input.id + '"]');
+  const name = o.name || (label ? label.textContent.replace('*', '').trim() : 'Email');
+  const host = document.createElement('div'); host.className = 'em-rows';
+  const add = document.createElement('button'); add.type = 'button'; add.className = 'btn btn-secondary btn-sm em-add'; add.textContent = '+ Add another email';
+  const firstId = input.id + '_row1';
+  input.type = 'hidden';
+  input.insertAdjacentElement('afterend', host); host.insertAdjacentElement('afterend', add);
+  if(label) label.htmlFor = firstId;
+  function boxes(){ return Array.prototype.slice.call(host.querySelectorAll('input')); }
+  function list(){
+    const seen = {};
+    return boxes().reduce(function(all, b){ return all.concat(split(b.value)); }, []).filter(function(v){ const k = v.toLowerCase(); if(seen[k]) return false; seen[k] = 1; return true; });
+  }
+  function mark(b){ b.setAttribute('aria-invalid', split(b.value).every(function(v){ return EMAIL_ONE.test(v); }) ? 'false' : 'true'); }
+  function tidy(){   // numbering, and no "Remove" on a single empty box
+    const all = boxes();
+    all.forEach(function(b, i){
+      b.id = i ? input.id + '_row' + (i + 1) : firstId;
+      b.setAttribute('aria-label', name + ' ' + (i + 1));
+      const x = b.parentNode.querySelector('.em-del');
+      x.hidden = all.length === 1 && !b.value.trim();
+      x.setAttribute('aria-label', 'Remove ' + (b.value.trim() || 'this empty box'));
     });
   }
-  function add(text){ split(text).forEach(function(v){ if(!items.some(function(y){ return y.toLowerCase() === v.toLowerCase(); })) items.push(v); }); render(); }
-  function commit(){ if(input.value.trim()){ add(input.value); } input.value = ''; }
-  input.addEventListener('keydown', function(e){
-    if(e.key === 'Enter' || e.key === ',' || e.key === ';' || e.key === ' '){ e.preventDefault(); commit(); }
-    else if(e.key === 'Backspace' && !input.value && items.length){ items.pop(); render(); }
-  });
-  input.addEventListener('input', function(){ if(/[,;\s]$/.test(input.value) && input.value.trim()) commit(); });   // phone keyboards that type the comma or space
-  input.addEventListener('paste', function(e){
-    const t = ((e.clipboardData || window.clipboardData).getData('text') || '').trim();
-    if(/[\s,;]/.test(t)){ e.preventDefault(); add(t); }
-  });
-  input.addEventListener('blur', commit);
-  box.addEventListener('click', function(){ input.focus(); });
-  add(initial);
-  return {
-    values: function(){ commit(); return items.slice(); },
-    bad: function(){ commit(); return items.filter(function(v){ return !ok(v); }); }
-  };
+  function changed(){   // the person edited the list
+    tidy();
+    native.set.call(input, list().join(', '));
+    input.classList.remove('is-autofilled');
+    const f = input.closest('.field'); if(f) f.classList.remove('has-error');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function row(v, after){
+    const r = document.createElement('div'); r.className = 'em-row';
+    const b = document.createElement('input'); b.type = 'text'; b.className = 'input'; b.value = v || '';
+    b.placeholder = o.placeholder || 'name@email.com';
+    b.setAttribute('inputmode', 'email'); b.setAttribute('autocomplete', 'off'); b.setAttribute('autocapitalize', 'off'); b.setAttribute('autocorrect', 'off'); b.spellcheck = false;
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'btn btn-secondary btn-sm em-del'; x.textContent = 'Remove';
+    b.addEventListener('input', function(){
+      b.removeAttribute('aria-invalid');
+      const parts = split(b.value);
+      if(parts.length > 1){   // several addresses pasted at once: one box each
+        b.value = parts[0]; let last = r;
+        parts.slice(1).forEach(function(p){ last = row(p, last); });
+        last.querySelector('input').focus();
+      }
+      changed();
+    });
+    b.addEventListener('blur', function(){ b.value = b.value.replace(/[\s,;]+/g, ' ').trim(); mark(b); tidy(); });
+    b.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); if(b.value.trim()) addRow(); } });
+    x.addEventListener('click', function(){
+      if(boxes().length === 1){ b.value = ''; b.removeAttribute('aria-invalid'); changed(); b.focus(); return; }
+      const near = r.nextElementSibling || r.previousElementSibling;
+      r.remove(); changed(); near.querySelector('input').focus();
+    });
+    r.appendChild(b); r.appendChild(x);
+    if(after) after.insertAdjacentElement('afterend', r); else host.appendChild(r);
+    return r;
+  }
+  function addRow(){   // an empty box that is already there is used first
+    const empty = boxes().filter(function(b){ return !b.value.trim(); })[0];
+    (empty || row('').querySelector('input')).focus(); tidy();
+  }
+  function paint(){
+    host.textContent = '';
+    const v = split(native.get.call(input)); (v.length ? v : ['']).forEach(function(x){ mark(row(x).querySelector('input')); }); tidy();
+  }
+  add.addEventListener('click', addRow);
+  Object.defineProperty(input, 'value', { configurable: true, get: function(){ return native.get.call(input); }, set: function(v){ native.set.call(input, v == null ? '' : v); paint(); } });
+  input.focus = function(){ const all = boxes(); (all.filter(function(b){ return split(b.value).some(function(v){ return !EMAIL_ONE.test(v); }); })[0] || all[0]).focus(); };
+  paint();
+  return (input.__emailRows = { values: list, bad: function(){ return list().filter(function(v){ return !EMAIL_ONE.test(v); }); } });
 }
 /* ---- V4: safer sending ---- */
 /* Catches common typos in email domains (gmial.com, yahooo.com ...) before a client email is sent. Returns { from, fix } or null. */
@@ -7995,13 +8034,12 @@ function openSendReview(d, onSent){
   emailNoteState = { key: emailNoteKey(d), text: '' };
   const c = d.client || {};
   const m = approvalEmailContent(d);
-  ensureChipCss();
   const body = openModal(
     (d.emailStatus === 'sent' ? '<div class="helper-banner amber">'+icon('alert')+'<span>This report was already emailed. Sending again emails the client a second time.</span></div>' : '') +
     concernLinkBannerHTML(d) +
-    chipsFieldHTML('sr_to', 'To', 'Type an email, then press Enter') +
-    chipsFieldHTML('sr_cc', 'Cc (optional)', 'Add more with Enter') +
-    '<p class="small-muted" style="margin:-4px 0 14px;">You can add <strong>more than one</strong> address in To and in Cc. Press Enter, comma or space after each one. Tap <strong>&times;</strong> to remove one.</p>' +
+    field('To', 'sr_to', 'text', c.email, {}) +
+    field('Cc (optional)', 'sr_cc', 'text', c.ccEmail, {}) +
+    '<p class="small-muted" style="margin:-4px 0 14px;">Changes to To and Cc here are for this email only.</p>' +
     field('Subject', 'sr_subject', 'text', m.subject, {}) +
     '<div class="field"><label>Message (what the client will see)</label>' +
       '<iframe id="sr_preview" title="Email preview" sandbox style="width:100%;height:440px;border:1px solid var(--border);border-radius:10px;background:#fff;"></iframe></div>' +
@@ -8013,7 +8051,7 @@ function openSendReview(d, onSent){
     '<button class="btn btn-primary btn-block" id="sr_send" type="button" disabled>'+icon('mail')+' Send to client</button></div>',
     { title: 'Review and send' });
   const sheet = qs('.modal-sheet'); if(sheet) sheet.style.maxWidth = '720px';
-  const toF = chipsField(qs('#sr_to', body), c.email), ccF = chipsField(qs('#sr_cc', body), c.ccEmail);
+  const toF = emailRows(qs('#sr_to', body)), ccF = emailRows(qs('#sr_cc', body));
   qs('#sr_preview', body).srcdoc = designedEmailDocument(d, EMAIL_LOGO_DATAURI);   // the preview always shows the logo
   let pdfBlob = null, pdfUrl = '';
   const sendBtn = qs('#sr_send', body), ok = qs('#sr_ok', body), att = qs('#sr_att', body);
@@ -8101,7 +8139,7 @@ function openSendReview(d, onSent){
     const bad = toF.bad().concat(ccF.bad());
     const subject = qs('#sr_subject', body).value.trim();
     if(!toList.length){ toast('Add at least one email address in the To box.', 'error'); return; }
-    if(bad.length){ toast('Check this address: ' + bad[0] + (bad.length > 1 ? ' (and ' + (bad.length - 1) + ' more)' : '') + '. Fix it or tap × to remove it.', 'error'); return; }
+    if(bad.length){ toast('Check this address: ' + bad[0] + (bad.length > 1 ? ' (and ' + (bad.length - 1) + ' more)' : '') + '. Fix it or remove it.', 'error'); return; }
     if(!subject){ toast('The subject cannot be empty.', 'error'); return; }
     const typo = toList.concat(ccList).map(emailTypoHint).filter(Boolean)[0];
     if(typo && typoOk !== typo.from){ typoOk = typo.from; toast('Check ' + typo.from + ' \u2014 did you mean ' + typo.fix + '? Fix it, or press Send again if it is correct.', 'error'); return; }
@@ -8616,13 +8654,15 @@ function buildStepClient(container, only){
   }
 
   html += '<hr class="hairline">';
-  html += '<div class="helper-banner"><span style="display:flex;">'+icon('mail')+'</span><span>The finished report is sent to this address automatically \u2014 double-check it before continuing. You can type more than one address in Client email and in CC, separated by commas.</span></div>';
+  html += '<div class="helper-banner"><span style="display:flex;">'+icon('mail')+'</span><span>The finished report is sent to this address automatically \u2014 double-check it before continuing. To send to more than one address, press \u201c+ Add another email\u201d.</span></div>';
   html += '<div class="row-2 row-stack-sm">'+
-    field('Client email (one or more)', 'f_email', 'text', d.client.email, {required:true, placeholder:'client@email.com, manager@email.com', inputmode:'email'}) +
-    field('CC email (optional, one or more)', 'f_ccEmail', 'text', d.client.ccEmail, {placeholder:'mainoffice@gepestcon.com', inputmode:'email'}) +
+    field('Client email', 'f_email', 'text', d.client.email, {required:true}) +
+    field('CC email (optional)', 'f_ccEmail', 'text', d.client.ccEmail, {}) +
   '</div>';
 
   container.innerHTML = html;
+  emailRows(qs('#f_email', container), { placeholder:'client@email.com' });
+  emailRows(qs('#f_ccEmail', container), { placeholder:'mainoffice@gepestcon.com' });
 
   if(type==='seven11'){
     wireStoreLookup(container, d);   // 7-Eleven: the store-number lookup and the saved-store search (see 7-ELEVEN STORE LIST)
@@ -8723,11 +8763,11 @@ function saveClientStep(){
   }
   if(!d.client.address){ markFieldError('f_address','This is required.'); return { valid:false, message:'Enter the site address to continue.' }; }
   if(!d.client.email || !emailListOk(d.client.email)){
-    markFieldError('f_email','Enter a valid email address. For more than one, separate them with commas.');
+    markFieldError('f_email','Enter a valid email address, or remove the one that is not right.');
     return { valid:false, message:'Enter a valid client email \u2014 this is where the report gets sent.' };
   }
   if(d.client.ccEmail && !emailListOk(d.client.ccEmail)){
-    markFieldError('f_ccEmail','Enter a valid email address. For more than one, separate them with commas.');
+    markFieldError('f_ccEmail','Enter a valid email address, or remove the one that is not right.');
     return { valid:false, message:'The CC email is not valid. Fix it or leave it empty.' };
   }
   return { valid:true };
@@ -12002,6 +12042,7 @@ const HIST_DEFAULTS = { search:'', type:'', area:'', status:'', dateBy:'service'
 let __histFilters = Object.assign({}, HIST_DEFAULTS);   // kept while the person opens a report and comes back, so they do not lose their place
 let __histState = Object.assign({ page: 0, rows: [], count: 0 }, __histFilters);
 const HIST_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const HIST_STATUS = [['draft', 'Awaiting approval'], ['approved', 'Approved (all)'], ['manual', 'Approved, not emailed yet'], ['sent', 'Approved and emailed']];
 function histActiveCount(f){
   // how many of "Date, status & sort" are set: year, month and exact day count as one date filter
   return (f.status ? 1 : 0) + ((f.year || f.month || f.day) ? 1 : 0) + (f.sort !== HIST_DEFAULTS.sort ? 1 : 0);
@@ -12021,7 +12062,7 @@ function histSummaryText(count, f){
   const parts = [count + (count === 1 ? ' report' : ' reports')];
   if(f.type) parts.push(HIST_TYPE_LABEL[f.type]);
   if(f.area && areaInfo(f.area)) parts.push(areaInfo(f.area).label + (f.area === 'MAIN' ? '' : ' area'));
-  if(f.status) parts.push(f.status === 'draft' ? 'Awaiting approval' : f.status === 'manual' ? 'Approved' : 'Emailed');
+  if(f.status) parts.push((HIST_STATUS.filter(function(o){ return o[0] === f.status; })[0] || [])[1] || f.status);
   if(f.day) parts.push(formatDateDisplay(f.day));
   else if(f.year){ parts.push((f.month ? HIST_MONTHS[parseInt(f.month, 10) - 1] + ' ' : '') + f.year); }
   if((f.year || f.day) && f.dateBy === 'submitted') parts.push('by date submitted');
@@ -12058,7 +12099,7 @@ function renderHistory(){
         '<label class="hist-f"><span>Year</span><select class="input" id="histYear">' + histYearOptions(f.year) + '</select></label>' +
         '<label class="hist-f"><span>Month</span><select class="input" id="histMonth">' + histOptions([['', 'All months']].concat(HIST_MONTHS.map(function(m, i){ return [String(i + 1), m]; })), f.month) + '</select></label>' +
         '<label class="hist-f"><span>Exact day</span><input class="input" type="date" id="histDay" value="' + escapeHTML(f.day) + '"></label>' +
-        '<label class="hist-f"><span>Status</span><select class="input" id="histStatus">' + histOptions([['', 'All statuses'], ['draft', 'Awaiting approval'], ['manual', 'Approved'], ['sent', 'Emailed']], f.status) + '</select></label>' +
+        '<label class="hist-f"><span>Status</span><select class="input" id="histStatus">' + histOptions([['', 'All statuses']].concat(HIST_STATUS), f.status) + '</select></label>' +
         '<label class="hist-f"><span>Sort by</span><select class="input" id="histSort">' + histOptions([['newest', 'Newest submitted'], ['oldest', 'Oldest submitted'], ['service_desc', 'Service date, newest'], ['service_asc', 'Service date, oldest']], f.sort) + '</select></label>' +
       '</div>' +
     '</details>' +
@@ -12785,7 +12826,7 @@ function bulkShowResults(kind, res, o){
    ============================================================ */
 const BD_CLIENTS = { seven11:'7-11', mcdo:"MCDONALD'S", private:'PRIVATE', government:'GOVERNMENT' };
 const BD_AREAS = ['NORTH', 'SOUTH', 'VRBU', 'CENTRAL'], BD_EXTRA = ['MAIN OFFICE', 'NO AREA'];
-const BD_STATUS = [['manual', 'Approved'], ['sent', 'Emailed'], ['draft', 'Awaiting approval']];
+const BD_STATUS = [['manual', 'Approved, not emailed yet'], ['sent', 'Approved and emailed'], ['draft', 'Awaiting approval']];
 const BD_PART_BYTES = 900 * 1024 * 1024;   // one ZIP never goes over this (a ZIP cannot pass 4 GB); a bigger job comes as "part 1 of 2", ...
 
 function bdClean(s){ return String(s == null ? '' : s).replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').replace(/^[\s.-]+|[\s.]+$/g, '').slice(0, 120); }
@@ -12892,7 +12933,7 @@ function bdOpen(h){   // h = the Job Reports list filters, used as the starting 
   const now = new Date(), prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const f = { type: BD_CLIENTS[h.type] ? h.type : 'seven11', dateBy: h.dateBy === 'submitted' ? 'submitted' : 'service',
     year: h.year || String(prev.getFullYear()), month: h.year ? (h.month || '') : String(prev.getMonth() + 1), day: h.day || '',
-    statuses: h.status ? [h.status] : ['manual', 'sent'] };
+    statuses: h.status && h.status !== 'approved' ? [h.status] : ['manual', 'sent'] };
   let first = null;
   const opt = function(list, cur){ return list.map(function(o){ return '<option value="' + escapeHTML(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + escapeHTML(o[1]) + '</option>'; }).join(''); };
   const years = function(cur){
@@ -13056,7 +13097,7 @@ function quickSpecFor(d, section, label){
     if(label === 'Phone') return one(F('Phone', function(x){ return x.client.phone; }, function(x, v){ x.client.phone = v; }));
     if(label === 'Nature of business') return one(F('Nature of business', function(x){ return x.client.natureOfBusiness; }, function(x, v){ x.client.natureOfBusiness = v; }));
     if(label === 'Address') return one(F('Address', function(x){ return x.client.address; }, function(x, v){ x.client.address = v; }, { required: true }));
-    if(label === 'Client email') return one(F('Client email (one or more)', function(x){ return x.client.email; }, function(x, v){ x.client.email = v; }, { required: true, email: true }));
+    if(label === 'Client email') return one(F('Client email', function(x){ return x.client.email; }, function(x, v){ x.client.email = v; }, { required: true, email: true }));
     if(label === 'CC email') return one(F('CC email', function(x){ return x.client.ccEmail; }, function(x, v){ x.client.ccEmail = v; }, { email: true }));
     return null;
   }
@@ -13115,6 +13156,7 @@ function quickEditOpen(d, spec){
     '<p id="qeMsg" class="small-muted" role="status" style="min-height:1.2em;margin:0 0 10px;"></p>' +
     '<div style="display:flex;gap:10px;"><button type="button" class="btn btn-secondary btn-lg" id="qeCancel">Cancel</button><button type="button" class="btn btn-primary btn-lg btn-block" id="qeSave">' + icon('checkSeal') + ' Save</button></div>';
   const body = openModal(html, { title: 'Edit — ' + spec.title });
+  spec.fields.forEach(function(f, i){ if(f.email) emailRows(qs('#qe_' + i, body)); });
   const first = qs('#qe_0', body); if(first){ try{ first.focus(); }catch(e){} }
   const msg = qs('#qeMsg', body), saveBtn = qs('#qeSave', body), cancelBtn = qs('#qeCancel', body);
   cancelBtn.addEventListener('click', closeModal);
@@ -13124,7 +13166,7 @@ function quickEditOpen(d, spec){
       const f = spec.fields[i];
       if(f.required && !vals[i]){ msg.style.color = 'var(--danger, #b3261e)'; msg.textContent = f.label + ' cannot be empty.'; qs('#qe_' + i, body).focus(); return; }
       if(f.email){ vals[i] = normalizeEmailList(vals[i]); }
-      if(f.email && (f.required || vals[i]) && !emailListOk(vals[i])){ msg.style.color = 'var(--danger, #b3261e)'; msg.textContent = 'Enter a valid email address. For more than one, separate them with commas.'; qs('#qe_' + i, body).focus(); return; }
+      if(f.email && (f.required || vals[i]) && !emailListOk(vals[i])){ msg.style.color = 'var(--danger, #b3261e)'; msg.textContent = 'Enter a valid email address, or remove the one that is not right.'; qs('#qe_' + i, body).focus(); return; }
     }
     saveBtn.disabled = true; cancelBtn.disabled = true; msg.style.color = ''; msg.textContent = 'Saving… this takes a moment while the PDF is rebuilt.';
     const prevDraft = state.draft, prevType = state.reportType, prevStep = state.step, keepClear = window.clearDraftStorage;
@@ -14320,6 +14362,7 @@ function openAccountForm(existing, presetClient, onSaved, clientChoices){
   html += '<button class="btn btn-primary btn-block btn-lg" id="afSaveBtn" style="margin-top:6px;">'+(isEdit?'Save changes':'Add account')+'</button>';
 
   const body = openModal(html, { title: isEdit ? 'Edit account' : 'Add account' });
+  emailRows(qs('#af_email', body));
 
   function renderTypeFields(t){
     const tf = qs('#af_typeFields', body);
@@ -15321,11 +15364,12 @@ function openStoreForm(existing, opts){
   '</div>';
   html += field('Store address', 'sf_address', 'text', p.address, { placeholder:'Complete store address' });
   html += field('Client email', 'sf_email', 'email', p.email, { placeholder:'store@email.com' });
-  html += '<p class="small-muted sl-form-hint sl-mailhint">Finished reports for this store are emailed to this address.</p>';
+  html += '<p class="small-muted sl-form-hint sl-mailhint">Finished reports for this store are emailed to every address here.</p>';
   html += field('Phone (optional)', 'sf_phone', 'tel', p.phone, {});
   html += '<button class="btn btn-primary btn-block btn-lg" id="sfSaveBtn" type="button">' + (isEdit ? 'Save changes' : 'Add store') + '</button>';
   if(!isEdit && !opts.single) html += '<button class="btn btn-secondary btn-block" id="sfAddMoreBtn" type="button" style="margin-top:10px;">Add and enter another</button>';
   const body = openModal(html, { title: isEdit ? 'Edit store' : 'Add a store' });
+  emailRows(qs('#sf_email', body), { placeholder:'store@email.com' });
 
   const saveBtn = qs('#sfSaveBtn', body), moreBtn = qs('#sfAddMoreBtn', body);
   qsa('.input', body).forEach(function(el){
@@ -15340,11 +15384,11 @@ function openStoreForm(existing, opts){
   async function save(andAnother){
     const number = storeCanonNo(qs('#sf_number', body).value);
     const name = qs('#sf_name', body).value.replace(/\s+/g, ' ').trim();
-    const email = qs('#sf_email', body).value.trim();
+    const email = normalizeEmailList(qs('#sf_email', body).value);
     qsa('.field.has-error', body).forEach(function(f){ f.classList.remove('has-error'); });
     if(!number){ markFieldError('sf_number', 'Enter the store number.'); return; }
     if(!name){ markFieldError('sf_name', 'Enter the store name.'); return; }
-    if(email && !emailListOk(email)){ markFieldError('sf_email', 'Enter a valid email address (or several separated by commas), or leave it empty.'); return; }
+    if(email && !emailListOk(email)){ markFieldError('sf_email', 'Enter a valid email address, or remove it.'); return; }
     busy(true, andAnother ? moreBtn : saveBtn);
     try{
       const taken = await storeWithTimeout(storeNumberTaken(number, isEdit ? existing.id : null), STORE_LOOKUP_TIMEOUT);   // a read: giving up here writes nothing
@@ -17659,11 +17703,12 @@ function mcdoOpenStoreForm(existing, opts){
   html += field('Store manager', 'sf_manager', 'text', p.manager, { placeholder:'e.g. Juan Dela Cruz' });
   html += field('Store address', 'sf_address', 'text', p.address, { placeholder:'Complete store address' });
   html += field('Client email', 'sf_email', 'email', p.email, { placeholder:'store@email.com' });
-  html += '<p class="small-muted sl-form-hint sl-mailhint">Finished reports for this store are emailed to this address.</p>';
+  html += '<p class="small-muted sl-form-hint sl-mailhint">Finished reports for this store are emailed to every address here.</p>';
   html += field('Phone (optional)', 'sf_phone', 'tel', p.phone, {});
   html += '<button class="btn btn-primary btn-block btn-lg" id="sfSaveBtn" type="button">' + (isEdit ? 'Save changes' : 'Add store') + '</button>';
   if(!isEdit && !opts.single) html += '<button class="btn btn-secondary btn-block" id="sfAddMoreBtn" type="button" style="margin-top:10px;">Add and enter another</button>';
   const body = openModal(html, { title: isEdit ? 'Edit store' : 'Add a store' });
+  emailRows(qs('#sf_email', body), { placeholder:'store@email.com' });
 
   const saveBtn = qs('#sfSaveBtn', body), moreBtn = qs('#sfAddMoreBtn', body);
   qsa('.input', body).forEach(function(el){
@@ -17678,11 +17723,11 @@ function mcdoOpenStoreForm(existing, opts){
   async function save(andAnother){
     const number = mcdoStoreCanonNo(qs('#sf_number', body).value);
     const name = qs('#sf_name', body).value.replace(/\s+/g, ' ').trim();
-    const email = qs('#sf_email', body).value.trim();
+    const email = normalizeEmailList(qs('#sf_email', body).value);
     qsa('.field.has-error', body).forEach(function(f){ f.classList.remove('has-error'); });
     if(!number){ markFieldError('sf_number', 'Enter the store number.'); return; }
     if(!name){ markFieldError('sf_name', 'Enter the store name.'); return; }
-    if(email && !emailListOk(email)){ markFieldError('sf_email', 'Enter a valid email address (or several separated by commas), or leave it empty.'); return; }
+    if(email && !emailListOk(email)){ markFieldError('sf_email', 'Enter a valid email address, or remove it.'); return; }
     busy(true, andAnother ? moreBtn : saveBtn);
     try{
       const taken = await mcdoStoreWithTimeout(mcdoStoreNumberTaken(number, isEdit ? existing.id : null), STORE_LOOKUP_TIMEOUT);   // a read: giving up here writes nothing
